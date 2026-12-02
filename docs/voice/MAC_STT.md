@@ -226,7 +226,7 @@ The Pi never goes deaf (CLAUDE.md rule 5):
 
 | Situation | What the Pi does | Where you see it |
 |---|---|---|
-| Mac asleep / logged out / kino-stt down | each utterance falls back to Parakeet; switches back to Apple on its own when the Mac returns | `stt_meta` `"fell_back": true`, `fallback_reason: mac stt request failed` |
+| Mac asleep / logged out / kino-stt down | the first failed connection marks the Mac down: every utterance then goes STRAIGHT to Parakeet (no 5 s wait each, since 2026-11-29); a background `/health` check every 3 s switches back to Apple within seconds of the Mac returning (a real call is retried after 60 s at the latest) | `stt_meta` `"fell_back": true`, `fallback_reason: mac stt request failed`, then `mac stt down -- skipped (re-checking in the background)` |
 | Mac up but Speech permission missing | refuses at startup; Parakeet for the whole session (restart voice once fixed) | journal: `apple unavailable at startup (... no Speech Recognition permission ...)` |
 | Mac unreachable when the voice service starts | starts as `apple` anyway; each call falls back until the Mac is reachable | journal: `stt_provider = apple`, then per-call fallbacks |
 | Clip is silence / noise | empty transcript, no turn (same as every provider) | `debug_transcript`: `(empty — filtered ...)` |

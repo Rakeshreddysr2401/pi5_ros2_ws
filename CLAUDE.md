@@ -26,7 +26,8 @@ Home robot "Kino" (renamed from "Rakhi" 2026-09-20; the `rakhi24` username and `
   only while the twin is down). Measured 2026-10-20 on the brain's prompts: Gemma 16/16
   tools right, Qwen 13/16 -- the owner keeps Gemma.
   **Start it with `e12b5`** in a Mac terminal after every power-on (nothing autostarts; it asks the
-  Mac password once to raise the GPU memory limit to 13 GB): a PATCHED llama.cpp b9830 with
+  Mac password once to raise the GPU memory limit to 13 GB). Since 2026-11-29 `e12b5` is the one
+  switch for ALL Mac services (LLM, kino-stt, frame memory kmem): docs/mac/MAC_SERVICES.md. It is a PATCHED llama.cpp b9830 with
   `--jinja --parallel 5`, 5 x 16384 -- one KV slot per agent + photo questions (`ask_photos`) +
   the voice "is this for me?" check (unused since that filter went off, 2026-10-12). `scripts/mac_mini/e12b5`, docs/mac/LLAMA_CACHE_ISSUE.md §8.
 - **ESP32** — 50 Hz closed-loop PID on four wheels, micro-ROS over USB serial to the Pi 5
@@ -89,9 +90,9 @@ passwordless ssh; DDS is plain multicast on domain 0 everywhere (NETWORKING.md).
 ./scripts/llm_switch.sh gemma|qwen   # which LLM server: Mac Gemma 4 12B (default) | laptop Qwen3.5-9B
 
 # Test (no robot, no LLM server, no keys; never traces) — run all three after a change
-cd src/langrobo_core && python3 -m pytest tests/ -q     # pure core, ~620 tests, ~25 s
-cd src/pi5_voice_pkg && python3 -m pytest tests/ -q     # voice, ~135 tests
-cd src/langrobo_ros && python3 -m pytest test/ -q       # bridge (needs rclpy), ~10 tests
+cd src/langrobo_core && python3 -m pytest tests/ -q     # pure core, ~805 tests, ~40 s
+cd src/pi5_voice_pkg && python3 -m pytest tests/ -q     # voice, ~180 tests
+cd src/langrobo_ros && python3 -m pytest test/ -q       # bridge (needs rclpy), ~30 tests
 
 # Build + deploy after code changes
 ./scripts/build_ws.sh && sudo systemctl restart langrobo-brain

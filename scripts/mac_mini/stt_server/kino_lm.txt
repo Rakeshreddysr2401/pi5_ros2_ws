@@ -1,0 +1,78 @@
+# kino-stt custom language model (Apple SFCustomLanguageModelData), read at start.
+# Teaches Apple's recogniser the robot's name: without it en-IN hears "Kino" as
+# "Chino", "Kinna", "Dino", "You know" (measured 2026-11-29, AIRHUG 21 mic: name
+# caught 7/17). Used only when a request asks for it (?lm=1).
+#
+# Lines:  <count><TAB><phrase>     how often the phrase is "seen" (weight)
+#         @pron<TAB><word><TAB><phonemes>   a pronunciation (X-SAMPA, en-US set)
+# Keep these GENERAL (how people address the robot), never the exact test
+# sentences in ~/voice_lab -- or the test stops measuring anything.
+@pron	Kino	k i n oU
+@pron	Kino	k i: n oU
+200	Kino
+120	Hey Kino
+80	Hi Kino
+60	Hello Kino
+60	OK Kino
+40	Kino please
+100	Kino what
+60	Kino what is
+40	Kino what are
+50	Kino who
+40	Kino who is
+50	Kino where
+40	Kino where is
+50	Kino when
+50	Kino why
+50	Kino how
+40	Kino how many
+40	Kino how far
+40	Kino is there
+40	Kino are you
+40	Kino can you
+40	Kino could you
+40	Kino do you
+40	Kino tell me
+30	Kino tell me about
+40	Kino show me
+40	Kino look
+30	Kino look around
+40	Kino find
+40	Kino go
+40	Kino go to
+30	Kino come here
+30	Kino come to me
+30	Kino follow me
+40	Kino turn
+30	Kino turn left
+30	Kino turn right
+40	Kino move
+30	Kino move back
+50	Kino stop
+30	Kino wait
+30	Kino play
+30	Kino pause
+30	Kino resume
+30	Kino next song
+30	Kino volume up
+30	Kino volume down
+30	Kino set
+30	Kino set a timer
+30	Kino set an alarm
+30	Kino remind me
+30	Kino add
+30	Kino send
+30	Kino call
+30	Kino remember
+30	Kino save
+30	Kino thank you
+20	Kino good morning
+20	Kino good night
+20	thank you Kino
+20	stop Kino
+20	OK Kino stop
+20	Hey Kino what
+20	Hey Kino can you
+20	Hey Kino turn
+20	Hi Kino what
+20	Hi Kino how

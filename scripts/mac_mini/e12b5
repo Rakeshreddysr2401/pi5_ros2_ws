@@ -1,10 +1,12 @@
 #!/bin/zsh
-# e12b5 -- start Kino's LLM + VLM server (Gemma 4 12B, llama.cpp) on the Mac Mini,
-# and Apple speech recognition for the Pi5 (kino-stt, :8091) with it.
+# e12b5 -- the ONE switch for everything KINO runs on the Mac Mini (owner, 2026-11-29: "tie
+# everything to e12b5"): the LLM + VLM server (Gemma 4 12B, llama.cpp, :8080), Apple speech
+# recognition for the Pi5 (kino-stt, :8091) and frame memory (kmem: :8093 :8094 :8095).
+# Overview of all Mac services: docs/mac/MAC_SERVICES.md.
 #
-#   e12b5            start (asks for the Mac password once per boot: GPU memory limit)
-#   e12b5 stop       stop it
-#   e12b5 status     slots, context, memory
+#   e12b5            start all (asks for the Mac password once per boot: GPU memory limit)
+#   e12b5 stop       stop the LLM + frame memory (kino-stt stays: tiny, and the Pi's STT uses it)
+#   e12b5 status     slots, context, memory, speech, frame memory
 #   e12b5 log        follow the server log
 #
 # Nothing starts at login: after a power-on, run `e12b5` in a terminal (owner, 2026-10-11).
@@ -22,6 +24,10 @@
 #    default. Without the raise it falls back to 5 x 12288 at -ub 256 (fits, smaller rewind).
 #  - no --swa-full: it would need ~20 GB of cache for 5 slots. Not needed with the patch.
 #  - --cache-ram 0: the host-RAM prompt cache thrashed swap on 16 GB (2026-09-30).
+#  - -b = -ub (512): llama.cpp reads a prompt -b tokens per step and only switches slots or
+#    honours a cancel between steps. The default -b 2048 is ~16 s on this Mac (~125 tok/s), so
+#    a question behind another slot's cold read -- or behind a cache warm that just hung up --
+#    waited 14-15 s; with -b 512 (measured 2026-11-29) see docs/mac/MAC_SERVICES.md.
 set -u
 LABEL=com.kino.llama-server
 BIN=$HOME/llama.cpp-kino/build/bin/llama-server
@@ -30,7 +36,8 @@ PLIST=$HOME/llama.cpp-kino/$LABEL.plist      # NOT in ~/Library/LaunchAgents: no
 LOG=$HOME/Library/Logs/llama-server.log
 GPU_MB=13312
 DOMAIN=gui/$(id -u)
-STT=${0:A:h}/stt_server        # kino-stt: tiny (~30 MB), so it stays up across `e12b5 stop`
+STT=$HOME/kino-stt              # kino-stt (built from stt_server/ by install.sh): tiny, stays up across `e12b5 stop`
+KMEM=${0:A:h}/kmem             # frame memory; e12b5 and kmem are installed side by side
 
 wait_up() {
   for i in {1..90}; do
@@ -48,17 +55,20 @@ p=json.load(sys.stdin); print("slots:", p["total_slots"], " ctx per slot:", p["d
   pid=$(pgrep -f "^$BIN") && ps -o rss= -p $pid | awk '{printf "server RAM: %.1f GB\n", $1 / 1048576}'
   curl -s -m 2 localhost:8091/health | grep -q '"authorized"' \
     && echo "speech (kino-stt): listening on :8091" || echo "speech (kino-stt): NOT answering -- $STT/ensure.sh"
+  [[ -x $KMEM ]] && { echo "frame memory (kmem):"; $KMEM status | sed 's/^/  /'; }
 }
 
 stop() {
   launchctl bootout $DOMAIN/$LABEL 2>/dev/null
-  pkill -f '/llama-server -m ' ; pkill -f '^llama-server -m '
-  while pgrep -f 'llama-server -m ' >/dev/null; do sleep 1; done
+  # Only the server on :8080 -- kmem's EmbeddingGemma is a llama-server too (:8093), and the old
+  # 'llama-server -m ' pattern killed it and then waited for it forever (found 2026-11-29)
+  pkill -f 'llama-server -m .*--port 8080'
+  while pgrep -f 'llama-server -m .*--port 8080' >/dev/null; do sleep 1; done
   echo "stopped"
 }
 
 case ${1:-start} in
-  stop)   stop; exit ;;
+  stop)   [[ -x $KMEM ]] && $KMEM stop; stop; exit ;;
   status) status; exit ;;
   log)    exec tail -f $LOG ;;
   start)  ;;
@@ -89,7 +99,7 @@ stop >/dev/null
 # 4. Run under launchd (restart on crash), from a plist outside LaunchAgents (no autostart)
 args=(/usr/bin/caffeinate -is $BIN -m $M/gemma-4-12B-it-Q4_K_M.gguf
       --mmproj $M/mmproj-gemma-4-12B-it-Q8_0.gguf --host 0.0.0.0 --port 8080 -ngl 99
-      --parallel 5 --ctx-size $CTX -ub $UB --jinja --flash-attn on --reasoning off
+      --parallel 5 --ctx-size $CTX -b $UB -ub $UB --jinja --flash-attn on --reasoning off
       --cache-ram 0 --metrics)
 {
   print '<?xml version="1.0" encoding="UTF-8"?>'
@@ -106,4 +116,7 @@ args=(/usr/bin/caffeinate -is $BIN -m $M/gemma-4-12B-it-Q4_K_M.gguf
 launchctl bootstrap $DOMAIN $PLIST || exit 1
 wait_up || exit 1
 grep -qiE 'out ?of ?memory|Insufficient Memory' $LOG && { echo "GPU OUT OF MEMORY -- see: e12b5 log"; exit 1; }
+# 5. Frame memory last: its yes/no checks use Gemma, and it never blocks the LLM
+if [[ -x $KMEM ]]; then $KMEM start >/dev/null || echo "frame memory did not start -- run: kmem"
+else echo "frame memory: $KMEM missing -- install it next to e12b5"; fi
 status

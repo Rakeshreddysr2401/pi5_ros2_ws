@@ -11,6 +11,9 @@
 // servers help when the on-device model is missing for that locale, and
 // ?mode=server uses Apple's server model even when an on-device one exists --
 // the bigger model Siri and Dictation use (for A/B tests; audio goes to Apple).
+// ?lm=1 adds the custom language model built at start from kino_lm.txt (next to
+// the .app): phrases + pronunciations that teach the recogniser the name "Kino"
+// (2026-11-29: en-IN heard it as "Chino"/"Kinna"/"You know"). /health shows its state.
 // No Telugu: SFSpeechRecognizer has no te-IN at all (probed 2026-10-10,
 // macOS 15.5) -- en-IN and hi-IN only for India, hi-IN without an on-device model.
 //
@@ -43,6 +46,75 @@ final class Recognizers: @unchecked Sendable {
 }
 let recognizers = Recognizers()
 
+// MARK: - custom language model (kino_lm.txt)
+
+/// Built once at start, for en-IN only (the robot's locale). Read-only after that.
+final class CustomLM: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _config: SFSpeechLanguageModel.Configuration?
+    private var _state = "none"
+    var config: SFSpeechLanguageModel.Configuration? { lock.lock(); defer { lock.unlock() }; return _config }
+    var state: String { lock.lock(); defer { lock.unlock() }; return _state }
+    func set(_ c: SFSpeechLanguageModel.Configuration?, _ st: String) { lock.lock(); _config = c; _state = st; lock.unlock() }
+}
+let customLM = CustomLM()
+let lmLocale = "en-IN"
+
+func lmFile() -> URL {
+    if let p = ProcessInfo.processInfo.environment["KINO_LM"], !p.isEmpty { return URL(fileURLWithPath: p) }
+    return URL(fileURLWithPath: Bundle.main.bundlePath).deletingLastPathComponent().appendingPathComponent("kino_lm.txt")
+}
+
+func buildData(_ lines: [String], pronunciations: Bool) -> (SFCustomLanguageModelData, Int, Int) {
+    let data = SFCustomLanguageModelData(locale: Locale(identifier: lmLocale), identifier: "com.kino.stt", version: "1")
+    var phrases = 0, prons = 0
+    for raw in lines {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty || line.hasPrefix("#") { continue }
+        let f = line.components(separatedBy: "\t")
+        if f[0] == "@pron" {
+            if pronunciations && f.count >= 3 {
+                data.insert(term: SFCustomLanguageModelData.CustomPronunciation(grapheme: f[1], phonemes: [f[2]]))
+                prons += 1
+            }
+        } else if f.count >= 2, let n = Int(f[0]) {
+            data.insert(phraseCount: SFCustomLanguageModelData.PhraseCount(phrase: f[1], count: n))
+            phrases += 1
+        }
+    }
+    return (data, phrases, prons)
+}
+
+/// Export + compile the model; with pronunciations first, without if the phoneme set is refused.
+func prepareCustomLM() async {
+    let src = lmFile()
+    guard let text = try? String(contentsOf: src, encoding: .utf8) else {
+        customLM.set(nil, "none (no \(src.path))"); return
+    }
+    let lines = text.components(separatedBy: .newlines)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kino-stt-lm", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var lastError = ""
+    for withProns in [true, false] {
+        let (data, phrases, prons) = buildData(lines, pronunciations: withProns)
+        let bin = dir.appendingPathComponent(withProns ? "kino_lm_p.bin" : "kino_lm.bin")
+        let cfg = SFSpeechLanguageModel.Configuration(languageModel: dir.appendingPathComponent(withProns ? "lm_p" : "lm"))
+        do {
+            try? FileManager.default.removeItem(at: bin)
+            try await data.export(to: bin)
+            try await SFSpeechLanguageModel.prepareCustomLanguageModel(for: bin, clientIdentifier: "com.kino.stt",
+                                                                       configuration: cfg)
+            customLM.set(cfg, "ready (\(phrases) phrases, \(prons) pronunciations)")
+            print("kino-stt: custom LM \(customLM.state)"); fflush(stdout)
+            return
+        } catch {
+            lastError = "\(error)"
+            print("kino-stt: custom LM with pronunciations=\(withProns) failed: \(error)"); fflush(stdout)
+        }
+    }
+    customLM.set(nil, "error: \(lastError)")
+}
+
 /// Resumes a continuation exactly once (the result handler fires many times).
 final class Once<T: Sendable>: @unchecked Sendable {
     private var done = false
@@ -58,7 +130,7 @@ final class Once<T: Sendable>: @unchecked Sendable {
 }
 
 func transcribe(wav: Data, locale: String, context: [String], allowServer: Bool,
-                preferServer: Bool = false) async throws -> (String, Bool) {
+                preferServer: Bool = false, useLM: Bool = false) async throws -> (String, Bool) {
     let rec = try recognizers.get(locale)
     guard rec.isAvailable else { throw STTError.unavailable("recogniser for \(locale) not available") }
     let onDevice = rec.supportsOnDeviceRecognition && !preferServer
@@ -76,6 +148,9 @@ func transcribe(wav: Data, locale: String, context: [String], allowServer: Bool,
     req.addsPunctuation = true
     req.taskHint = .dictation
     if !context.isEmpty { req.contextualStrings = context }   // "Kino" instead of "Metro"
+    if useLM && onDevice && locale == lmLocale, let cfg = customLM.config {
+        req.customizedLanguageModel = cfg                     // needs on-device recognition
+    }
 
     let text: String = try await withCheckedThrowingContinuation { cont in
         let once = Once(cont)
@@ -133,18 +208,20 @@ func handle(_ conn: NWConnection, method: String, target: String, body: Data) {
             return ["id": id, "available": r?.isAvailable ?? false, "on_device": r?.supportsOnDeviceRecognition ?? false]
         }
         let ok = SFSpeechRecognizer.authorizationStatus() == .authorized
-        respond(conn, ok ? 200 : 503, json(["ok": ok, "auth": authName(), "locales": locales]))
+        respond(conn, ok ? 200 : 503, json(["ok": ok, "auth": authName(), "locales": locales,
+                                            "custom_lm": customLM.state]))
     case ("POST", "/stt"):
         guard !body.isEmpty else { return respond(conn, 400, json(["error": "empty body (send a WAV)"])) }
         let locale = q["lang"].flatMap { $0.isEmpty ? nil : $0 } ?? defaultLocale
         let context = (q["context"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let allowServer = q["server"] == "1"
         let preferServer = q["mode"] == "server"
+        let useLM = q["lm"] == "1"
         let t0 = Date()
         Task {
             do {
                 let (text, onDevice) = try await transcribe(wav: body, locale: locale, context: context, allowServer: allowServer,
-                                                          preferServer: preferServer)
+                                                          preferServer: preferServer, useLM: useLM)
                 let secs = Date().timeIntervalSince(t0)
                 print(String(format: "%.2fs %@ %@", secs, locale, text)); fflush(stdout)
                 respond(conn, 200, json(["transcript": text, "secs": secs, "on_device": onDevice]))
@@ -188,6 +265,7 @@ if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
     print("kino-stt: asking for Speech Recognition permission -- click Allow on the Mac's screen")
     SFSpeechRecognizer.requestAuthorization { _ in print("kino-stt: auth now \(authName())"); fflush(stdout) }
 }
+Task { await prepareCustomLM() }
 let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
 listener.newConnectionHandler = { conn in
     conn.start(queue: .global())

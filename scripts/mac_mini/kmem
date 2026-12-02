@@ -2,11 +2,18 @@
 # kmem -- KINO's frame memory on the Mac mini: EmbeddingGemma 2 (llama-server, CPU, :8093) + kino_memory (:8094)
 #         + kino_find (:8095: the find chain, OWLv2 on the CPU, loaded only while used).
 #
-#   kmem          start both (after e12b5, after a power-on; nothing starts at login, like e12b5)
-#   kmem stop     stop both
+#   e12b5 starts and stops kmem together with the LLM (owner 2026-11-29: one switch). By hand:
+#   kmem          (= start) start all 3 under launchd (writes the plists first if needed)
+#   kmem install  rewrite the 3 plists from this script, then start
+#   kmem stop     stop all 3 (until the next e12b5 / kmem)
+#   kmem uninstall  stop + delete the plists
 #   kmem status   up?, frames, queue, embed time, RAM
 #   kmem log      follow the service log
 #
+# Why launchd, not `&` from a shell: a crashed background job had nothing to restart it, and a
+# forgotten kmem left the Pi's finds failing with "Connection refused" (2026-11-28 21:52-22:07).
+# Plists live in ~/kino-memory/launchd, NOT ~/Library/LaunchAgents: nothing starts at login (same
+# as e12b5's own plist); while running, KeepAlive restarts a crashed one within ~10 s.
 # Why CPU: measured 2026-11-21 -- 0.45 s per image, Gemma 4's replies unchanged while it embeds
 # (photo 1.86 -> 1.95 s, text 2.36 -> 2.34 s); the GPU stays Gemma's. Design: Pi 5 ~/ros2_ws
 # docs/plans/FRAME_MEMORY.md.
@@ -15,41 +22,75 @@ H=$HOME/kino-memory
 B=$HOME/llama.cpp-embed/llama-b11753
 M=$HOME/llm_models/embeddinggemma-2
 LOG=$HOME/Library/Logs
+LA=$H/launchd
+DOMAIN=gui/$(id -u)
+LABELS=(com.kino.kmem-eg2 com.kino.kmem-memory com.kino.kmem-find)
 
-up() { curl -sf "localhost:$1/$2" >/dev/null; }
+up() { curl -sf -m 2 "localhost:$1/$2" >/dev/null; }
+
+# plist LABEL LOGFILE ARG... -- RunAtLoad + KeepAlive, restarts throttled to one per 10 s
+plist() {
+  local label=$1 log=$2; shift 2
+  {
+    print '<?xml version="1.0" encoding="UTF-8"?>'
+    print '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    print '<!-- written by kmem install; edit kmem (Pi repo scripts/mac_mini/kmem), not this file -->'
+    print "<plist version=\"1.0\"><dict><key>Label</key><string>$label</string><key>ProgramArguments</key><array>"
+    for a in "$@"; do print "  <string>$a</string>"; done
+    print '</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>'
+    print "<key>WorkingDirectory</key><string>$H</string>"
+    print "<key>StandardOutPath</key><string>$log</string><key>StandardErrorPath</key><string>$log</string>"
+    print '</dict></plist>'
+  } > "$LA/$label.plist"
+}
+
+install() {
+  [[ -x $B/llama-server ]] || { echo "missing $B/llama-server"; return 1; }
+  mkdir -p "$LA"
+  legacy_stop
+  plist com.kino.kmem-eg2 "$LOG/kmem-eg2.log" "$B/llama-server" -m "$M/embeddinggemma-2-Q8_0.gguf" \
+    --mmproj "$M/mmproj-Q8_0.gguf" --embedding --pooling mean --image-min-tokens 70 --image-max-tokens 70 \
+    -c 4096 -ub 2048 -b 2048 -ngl 0 --no-mmproj-offload -t 4 -np 1 --host 127.0.0.1 --port 8093
+  plist com.kino.kmem-memory "$LOG/kmem.log" "$H/venv/bin/python" "$H/kino_memory.py"
+  plist com.kino.kmem-find "$LOG/kfind.log" "$H/owl-venv/bin/python" "$H/kino_find.py"
+  echo "installed: ${LABELS[*]} in $LA (restart on crash, no login autostart)"
+  start
+}
+
+# Processes started by the old kmem (plain background jobs) would hold the ports
+legacy_stop() {
+  for l in $LABELS; do launchctl bootout $DOMAIN/$l 2>/dev/null; done
+  pkill -f "kino_find.py"; pkill -f "kino_memory.py"; pkill -f "llama-server.*--port 8093"
+  while pgrep -f "kino_find.py|kino_memory.py|llama-server.*--port 8093" >/dev/null; do sleep 1; done
+}
 
 start() {
-  if ! up 8093 health; then
-    "$B/llama-server" -m "$M/embeddinggemma-2-Q8_0.gguf" --mmproj "$M/mmproj-Q8_0.gguf" --embedding --pooling mean \
-      --image-min-tokens 70 --image-max-tokens 70 -c 4096 -ub 2048 -b 2048 -ngl 0 --no-mmproj-offload -t 4 -np 1 \
-      --host 127.0.0.1 --port 8093 > "$LOG/kmem-eg2.log" 2>&1 &
-    for i in {1..60}; do up 8093 health && break; sleep 1; done
-  fi
-  up 8093 health || { echo "EmbeddingGemma 2 did not start: $LOG/kmem-eg2.log"; return 1; }
-  if ! up 8094 status; then
-    "$H/venv/bin/python" "$H/kino_memory.py" >> "$LOG/kmem.log" 2>&1 &
-    for i in {1..60}; do up 8094 status && break; sleep 1; done
-  fi
-  up 8094 status || { echo "kino_memory did not start: $LOG/kmem.log"; return 1; }
-  if ! up 8095 status; then
-    "$H/owl-venv/bin/python" "$H/kino_find.py" >> "$LOG/kfind.log" 2>&1 &
-    for i in {1..60}; do up 8095 status && break; sleep 1; done
-  fi
-  up 8095 status || echo "kino_find did not start: $LOG/kfind.log (memory search still works)"
+  [[ -f $LA/com.kino.kmem-eg2.plist ]] || { install; return; }
+  for l in $LABELS; do
+    launchctl print $DOMAIN/$l >/dev/null 2>&1 || launchctl bootstrap $DOMAIN "$LA/$l.plist"
+  done
+  for i in {1..60}; do up 8093 health && up 8094 status && break; sleep 1; done
+  for i in {1..30}; do up 8095 status && break; sleep 1; done
   status
 }
 
-stop() { pkill -f "kino_find.py"; pkill -f "kino_memory.py"; pkill -f "llama-server.*--port 8093"; echo stopped; }
+stop() { for l in $LABELS; do launchctl bootout $DOMAIN/$l 2>/dev/null; done; legacy_stop; echo "frame memory stopped (back with the next e12b5 or kmem)"; }
+
+uninstall() { stop; for l in $LABELS; do rm -f "$LA/$l.plist"; done; echo "removed: kmem is manual again"; }
 
 status() {
   echo "EmbeddingGemma 2 :8093  $(up 8093 health && echo up || echo DOWN)"
-  echo "kino_memory     :8094  $(curl -sf localhost:8094/status || echo DOWN)"
-  echo "kino_find       :8095  $(curl -sf localhost:8095/status || echo DOWN)"
+  echo "kino_memory     :8094  $(curl -sf -m 2 localhost:8094/status || echo DOWN)"
+  echo "kino_find       :8095  $(curl -sf -m 2 localhost:8095/status || echo DOWN)"
+  for l in $LABELS; do
+    [[ -f $LA/$l.plist ]] && print "  $l: $(launchctl print $DOMAIN/$l 2>/dev/null | awk '/^\tstate/{print $3}' || echo not loaded)"
+  done
   ps -o rss=,command= -p $(pgrep -f "port 8093|kino_memory.py|kino_find.py" | tr '\n' ',' | sed 's/,$//') 2>/dev/null \
     | awk '{printf "  %5.0f MB  %s\n", $1/1024, $2}'
 }
 
 case "${1:-start}" in
-  start) start ;; stop) stop ;; status) status ;; log) tail -f "$LOG/kmem.log" ;;
-  *) echo "kmem [start|stop|status|log]" ;;
+  install) install ;; start) start ;; stop) stop ;; uninstall) uninstall ;; status) status ;;
+  log) tail -f "$LOG/kmem.log" ;;
+  *) echo "kmem [install|start|stop|uninstall|status|log]" ;;
 esac

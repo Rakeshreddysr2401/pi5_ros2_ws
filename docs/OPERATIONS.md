@@ -213,9 +213,11 @@ debugging.
 ## Mac Mini LLM server
 
 **After every power-on, in a terminal on the Mac: `e12b5`** (owner, 2026-10-11: nothing autostarts).
+Since 2026-11-29 it is the ONE switch: speech (kino-stt), this LLM server and frame memory (kmem) --
+overview, ports and the Mac-off/Mac-back behaviour in [mac/MAC_SERVICES.md](mac/MAC_SERVICES.md).
 It asks the Mac password once, then runs a patched llama-server under launchd (restarted if it
-crashes); `e12b5 stop | status | log`. Source: `scripts/mac_mini/e12b5` (symlinked to
-`~/.local/bin/e12b5` on the Mac); every flag's reason is in its header.
+crashes); `e12b5 stop | status | log`. Source: `scripts/mac_mini/e12b5` (a COPY in
+`~/.local/bin/e12b5` on the Mac since 2026-11-29, no longer a symlink); every flag's reason is in its header.
 
 ```bash
 # what e12b5 runs (GPU limit raised to 13312 MB first: sudo sysctl iogpu.wired_limit_mb=13312)
@@ -249,7 +251,9 @@ crashes); `e12b5 stop | status | log`. Source: `scripts/mac_mini/e12b5` (symlink
   `APIConnectionError` and the journal shows "Primary LLM marked down for 60s",
   while the network itself is fine. Cause = the Mac asleep
   or llama-server not running. Brain self-recovers when the server returns —
-  no restart needed. Sleep is off on the Mac (`pmset sleep 0`); after a power cut
+  no restart needed; since 2026-11-29 it also re-warms the prompt cache the moment the
+  server is back (`services/llm_watch.py`, log line "LLM server back after an outage").
+  Before, the first two questions after a Mac restart took 25-36 s. Sleep is off on the Mac (`pmset sleep 0`); after a power cut
   the server stays down until someone runs `e12b5` there.
 
 ## Mac Mini frame memory (`kmem`) -- "where is X?" over everything the robot saw
@@ -258,9 +262,10 @@ Design and results: [plans/FRAME_MEMORY.md](plans/FRAME_MEMORY.md). Code: `scrip
 `kino_find.py`, `kmem` (copied to the Mac: `~/kino-memory/`, `~/.local/bin/kmem`).
 
 ```
-kmem            # on the Mac, after a power-on (like e12b5; nothing starts at login)
+e12b5           # starts kmem too since 2026-11-29 (one switch); e12b5 stop stops it
 kmem status     # EmbeddingGemma 2 :8093, kino_memory :8094 (frames, queue), kino_find :8095
-kmem log        # the service log; kmem stop
+kmem log        # the service log; kmem stop | kmem start by hand
+# launchd owns the 3 processes (~/kino-memory/launchd/*.plist): a crash restarts in ~10 s
 ```
 
 - EmbeddingGemma 2 runs on the Mac's CPU (llama.cpp b11753, `~/llama.cpp-embed`): 0.45 s per image, Gemma 4
