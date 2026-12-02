@@ -18,7 +18,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from ..prompts import render_tools, render_web_rules
 from ..registry import AgentSpec
-from ..services.llm import get_llm
+from ..services.llm import get_llm, slot_for
+from ..services.thinking_guard import guarded_invoke
 from ..utils.message_utils import (
     prepare_messages_for_agent, safe_invoke,
     _FALLBACK_MESSAGE, _OFFLINE_MESSAGE, _ALL_DOWN_MESSAGE,
@@ -118,8 +119,20 @@ def build_agent(spec: AgentSpec):
         # Naming the agent is what puts the right llama.cpp slot in the log
         # line: slot_for(None) reports the GLOBAL slot and would misattribute
         # e.g. local_agent's calls (slot 1) to chat's slot 0.
-        response = safe_invoke(llm, msgs, logger, agent=spec.name,
-                               allow_streaming=not needs_result)
+        response = None
+        if not needs_result:
+            # Streamed: watched for Gemma's hidden-thinking loop, which used to run
+            # to max_tokens (50 s) before the blank-reply retry below could answer
+            # (services/thinking_guard.py). Cut early, it is that same retry.
+            response, tripped = guarded_invoke(spec.name, spec.tools, msgs)
+            if tripped:
+                response = AIMessage(content="")
+            elif response is not None:
+                logger.info("LLM call answered", extra={
+                    "llm_source": "primary", "agent": spec.name, "slot": slot_for(spec.name)})
+        if response is None:
+            response = safe_invoke(llm, msgs, logger, agent=spec.name,
+                                   allow_streaming=not needs_result)
         if _is_blank(response):
             # Gemma 4 on this llama.cpp sometimes wraps its answer in channel
             # markers; STREAMED, the server then files the whole answer as

@@ -216,6 +216,25 @@ _clients: dict = {}
 _clients_lock = threading.Lock()
 
 
+def _merged_cfg(agent: str | None, overrides: dict) -> dict:
+    cfg = dict(_config)
+    if agent and agent in _agent_overrides:
+        cfg.update({k: v for k, v in _agent_overrides[agent].items() if v is not None})
+    cfg.update({k: v for k, v in overrides.items() if v is not None})
+    return cfg
+
+
+def build_llm_with_client(agent: str | None, http_client, **overrides):
+    """A NEW (uncached) client for `agent`, identical to get_llm(agent, **overrides) --
+    same model, slot, tokens, banned tokens -- but sending through `http_client`.
+
+    For the background cache warm (agent_node): it uses an abortable client
+    (services/abortable_http.py) so a warm can hang up when someone speaks. Not
+    cached: each warm brings its own client and closes it after.
+    """
+    return _build(_merged_cfg(agent, overrides), http_client=http_client)
+
+
 def get_llm(agent: str | None = None, **overrides):
     """Return the LLM instance for `agent` (or the global default).
 
@@ -225,10 +244,7 @@ def get_llm(agent: str | None = None, **overrides):
     overrides: per-call config keys (slot, streaming, max_tokens) on top of
     both -- e.g. the photo survey runs local_agent's model on its own slot.
     """
-    cfg = dict(_config)
-    if agent and agent in _agent_overrides:
-        cfg.update({k: v for k, v in _agent_overrides[agent].items() if v is not None})
-    cfg.update({k: v for k, v in overrides.items() if v is not None})
+    cfg = _merged_cfg(agent, overrides)
     key = (repr(sorted(cfg.items())), tuple(_banned_tokens()))
     with _clients_lock:
         client = _clients.get(key)
@@ -314,7 +330,7 @@ def _http_timeout():
         return READ_TIMEOUT_S
 
 
-def _build(cfg: dict):
+def _build(cfg: dict, http_client=None):
     provider   = cfg.get("provider", "llamacpp")
     model      = cfg.get("model", "default")
     base_url   = cfg.get("base_url", "")
@@ -337,6 +353,8 @@ def _build(cfg: dict):
             "max_retries": 0,
             "timeout": _http_timeout(),
         }
+        if http_client is not None:
+            kwargs["http_client"] = http_client
         if base_url:
             kwargs["base_url"] = base_url
         # Pin a llama.cpp KV-cache slot for this agent (server needs --parallel N).

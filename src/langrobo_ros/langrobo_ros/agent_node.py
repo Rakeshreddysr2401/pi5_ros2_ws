@@ -203,6 +203,15 @@ class AgentNode(Node):
                              streaming=self._stream_speech)
         llm_module.configure_fallback(settings.fallback)
         self._telegram = telegram_service.init(settings.telegram)
+        # The Mac back (or restarted) = its prompt cache is EMPTY: warm it now, before anyone
+        # speaks, not after the first slow turn (25-36 s measured 2026-11-29). services/llm_watch.py
+        self._llm_watch = None
+        if provider == "llamacpp" and base_url:
+            from langrobo_core.services.llm_watch import ServerWatch
+            root = base_url.rstrip("/")
+            root = root[:-3] if root.endswith("/v1") else root
+            self._llm_watch = ServerWatch(root, on_up=self._on_llm_back, on_down=self._on_llm_lost)
+            self._llm_watch.start()
 
         # Register navigation completion callback
         self._bridge.register_nav_done_callback(self._on_nav_done)
@@ -278,6 +287,9 @@ class AgentNode(Node):
         # so this fires on input queued while the turn was thinking.)
         self._turn_interrupt = threading.Event()
         self._turn_active    = False
+        # +1 at every turn start: a cache warm that sees it change gives way (no polling race:
+        # _input_event is cleared by the turn within ~0.1 s and was missed, 2026-11-29)
+        self._turn_seq       = 0
         # True while the running turn's last step is a call to a movement tool
         # still executing (MOTION_TOOL_NAMES): _on_user_input's motion gate.
         self._turn_moving    = False
@@ -1032,6 +1044,7 @@ class AgentNode(Node):
             self._turn_interrupt.clear()
             self._turn_channel = "telegram" if telegram else "voice"
             self._turn_active = True
+            self._turn_seq += 1
             self._turn_moving = False
         if not telegram and not quiet:
             # /brain/thinking drives the robot's physical "thinking" cue —
@@ -1356,6 +1369,19 @@ class AgentNode(Node):
             if not telegram and not quiet:
                 self._pub_thinking.publish(Bool(data=False))
 
+    # ── LLM server comes and goes (services/llm_watch.py) ─────────────────
+
+    def _on_llm_back(self, why: str) -> None:
+        self.get_logger().info(f"LLM server {why} -- warming the KV cache now")
+        llm_module.report_primary_success()     # end any post-failure cooldown at once
+        ready = getattr(self, "_ready_event", None)     # created later in __init__
+        # Before "I am ready" the startup warm runs; during a turn, the warm after it does
+        if ready is not None and ready.is_set() and not self._turn_active:
+            self._start_cache_warm()
+
+    def _on_llm_lost(self) -> None:
+        self.get_logger().warning("LLM server not answering /health -- turns will say so until it is back")
+
     # ── KV-cache warming (background) ─────────────────────────────────────
 
     def _probe_total_slots(self, base_url: str) -> int | None:
@@ -1402,10 +1428,29 @@ class AgentNode(Node):
             target=self._warm_all, args=(order,), daemon=True)
         self._warm_thread.start()
 
+    # The entry agent warms right after a turn; the others only after this much quiet.
+    # A COLD warm of navigate/local_agent is 30-40 s of the Mac's GPU (~100 tok/s, its
+    # limit for a 12B model), and a hang-up frees the GPU only after several seconds:
+    # questions asked during one took 12-21 s instead of ~4 (2026-11-29).
+    WARM_OTHERS_IDLE_S = 20.0
+
+    def _quiet_for(self, seconds: float, seq: int) -> bool:
+        """Wait until no turn has run for `seconds`. False if a turn starts meanwhile."""
+        while True:
+            if self._input_event.is_set() or self._turn_seq != seq:
+                return False
+            last = self._last_turn_ts      # None = no turn yet (boot): quiet
+            if not self._turn_active and (last is None or time.time() - last >= seconds):
+                return True
+            time.sleep(0.5)
+
     def _warm_all(self, order: list) -> None:
-        for agent in order:
-            if self._input_event.is_set():
-                return          # a turn is pending: it goes first
+        seq = self._turn_seq
+        for i, agent in enumerate(order):
+            if self._input_event.is_set() or self._turn_seq != seq:
+                return          # a turn is pending or started: it goes first
+            if i > 0 and not self._quiet_for(self.WARM_OTHERS_IDLE_S, seq):
+                return          # a conversation is going on: only the entry agent stays warm
             if registry.SPECS[agent].keep_images and self._bridge.navigation_active():
                 # A drive ends in the arrival check, a vision question that
                 # needs the Mac. On 2026-10-11 a warm started mid-drive re-read
@@ -1415,22 +1460,42 @@ class AgentNode(Node):
                 # skipping chat too left the arrival report a 37 s cold read.
                 self.get_logger().info(f"KV-cache warm of '{agent}' (photos) skipped: a drive is running")
                 continue
-            self._warm_cache(agent)
+            if not self._warm_cache(agent, seq):
+                # Gave way to a turn: STOP this round. The turn clears _input_event when it
+                # starts, so going on to the next agent warmed it cold BESIDE the turn --
+                # measured 2026-11-29: 74 s for "what is three plus three?". The warm after
+                # the turn picks up from here.
+                return
 
-    def _warm_cache(self, agent: str) -> None:
+    def _warm_cache(self, agent: str, seq: int | None = None) -> bool:
         """Prefill `agent`'s llama.cpp slot with its current projected prompt.
 
         Sends the IDENTICAL system prompt + bound tools + history the next real
         turn will send (via the agent's build_llm_call), with max_tokens=1, so
-        the server caches the prefix while the robot is idle. If the user
-        speaks mid-warm, the real request queues behind this one on the same
-        slot and then reuses the very prefix being computed — total prefill
-        work is the same, so the race is harmless.
+        the server caches the prefix while the robot is idle.
+
+        If the user speaks mid-warm, the warm HANGS UP (services/abortable_http.py)
+        and llama.cpp cancels it within one prompt chunk (~4 s on the Mac), keeping
+        what it already read. Before (2026-11-29), the question queued behind it:
+        a cold warm reads 3-4.5k tokens at ~130 tok/s, and "what is the capital of
+        India?" took 32 s. The next warm (after the turn) continues from there.
         """
+        from langrobo_core.services.abortable_http import AbortableClient
+        ac = AbortableClient(timeout=llm_module._http_timeout())
+        done = threading.Event()
+
+        seq = self._turn_seq if seq is None else seq
+
+        def hang_up_if_a_turn_waits():
+            while not done.is_set():
+                if self._input_event.wait(0.1) or self._turn_seq != seq:
+                    ac.abort()
+                    return
+
         try:
             from langchain_core.messages import HumanMessage
-            if self._input_event.is_set():
-                return  # a turn is already pending — it will pay the prefill itself
+            if self._input_event.is_set() or self._turn_seq != seq:
+                return False  # a turn is pending or started — it will pay the prefill itself
             with self._history_lock:
                 history = list(self._history)
             # Same prompt assembly the real turn will use — the warmer must
@@ -1440,7 +1505,13 @@ class AgentNode(Node):
             build_llm_call = BUILD_LLM_CALLS.get(agent) or BUILD_LLM_CALLS["chat"]
             # The trailing "(warmup)" user message only diverges at the tail —
             # everything before it (the expensive part) is cached for real turns.
-            llm, msgs = build_llm_call(history + [HumanMessage(content="(warmup)")])
+            _llm, msgs = build_llm_call(history + [HumanMessage(content="(warmup)")])
+            # The same request build_llm_call's llm would send (same agent config, same
+            # tools = byte-identical prompt), but on the abortable client.
+            llm = llm_module.build_llm_with_client(agent, ac.client).bind_tools(
+                registry.SPECS[agent].tools)
+            threading.Thread(target=hang_up_if_a_turn_waits, daemon=True,
+                             name="warm_guard").start()
             # Named + tagged so these don't sit in the LangSmith trace list as
             # anonymous root ChatOpenAI runs next to real turns: there are two
             # per turn, they carry the full prompt, and they
@@ -1456,8 +1527,16 @@ class AgentNode(Node):
                 })
             self.get_logger().info(
                 f"KV-cache warmed for '{agent}' ({len(history)} history messages)")
+            return True
         except Exception as e:
+            if ac.aborted:
+                self.get_logger().info(f"KV-cache warm of '{agent}' cut short: a turn is waiting")
+                return False
             self.get_logger().warning(f"KV-cache warm failed (non-fatal): {e}")
+            return True       # server trouble, not a turn: the next agent may still warm
+        finally:
+            done.set()
+            ac.close()
 
     def _speak_around_tools(self, speech_stream, msg) -> None:
         """Say what is happening as it happens (utils/tool_speech.py): a line
