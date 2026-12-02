@@ -11,11 +11,15 @@ the mic delivers it (16 kHz mono, nothing applied) to
 ~/voice_lab/recordings/<session>/NN.wav, with the sentence in sentences.tsv.
 Re-running a session resumes where you stopped. Your own sentences:
 --sentences my_list.txt (one per line).
+
+Hands-free (no keyboard at the robot): --timed 7 -> a beep on the speaker, say the
+next sentence, 7 s of recording, next beep. Three beeps = starting, a low tone = done.
 """
 import argparse
 import os
 import sys
 import threading
+import time
 import wave
 
 import numpy as np
@@ -84,6 +88,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--session', required=True, help='e.g. normal, close')
     ap.add_argument('--sentences', help='your own list, one sentence per line')
+    ap.add_argument('--timed', type=float, default=0.0,
+                    help='hands-free: seconds per sentence after each beep (no Enter keys)')
     a = ap.parse_args()
     sentences = SENTENCES
     if a.sentences:
@@ -96,6 +102,9 @@ def main():
             f.write(f'{i:02d}.wav\t{s}\n')
 
     rec = Recorder()
+    if a.timed > 0:
+        timed(rec, sentences, out, a.timed)
+        return
     print(f'\nSession "{a.session}" -> {out}')
     print('For each sentence: Enter = start, say it, Enter = stop.  '
           'Then: Enter = next, r = redo, q = quit.\n')
@@ -128,6 +137,35 @@ def main():
         print()
     done = sum(os.path.exists(os.path.join(out, f'{n:02d}.wav')) for n in range(1, len(sentences) + 1))
     print(f'\n{done}/{len(sentences)} recorded in {out}')
+
+
+def beep(freq=880.0, dur=0.15):
+    t = np.arange(int(SR * dur)) / SR
+    tone = (0.3 * np.sin(2 * np.pi * freq * t) * np.hanning(len(t))).astype(np.float32)
+    sd.play(tone, SR, blocking=True)
+
+
+def timed(rec, sentences, out, secs):
+    print(f'hands-free: {len(sentences)} sentences, {secs:.0f} s each, in {out}', flush=True)
+    for _ in range(3):
+        beep(660)
+        time.sleep(0.6)
+    time.sleep(1.0)
+    for i, s in enumerate(sentences):
+        path = os.path.join(out, f'{i + 1:02d}.wav')
+        if os.path.exists(path):
+            continue                                   # resume
+        beep()
+        time.sleep(0.35)                               # Bluetooth delay: keep the beep out
+        print(f'[{i + 1}/{len(sentences)}] "{s}"', flush=True)
+        rec.start()
+        time.sleep(secs)
+        pcm = rec.stop()
+        peak = np.abs(pcm.astype(np.float32)).max() / 32768 if len(pcm) else 0.0
+        print(f'    {len(pcm) / SR:.1f} s, peak {peak:.2f}', flush=True)
+        save(path, pcm)
+    beep(330, 0.6)
+    print('done', flush=True)
 
 
 if __name__ == '__main__':

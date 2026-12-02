@@ -1,0 +1,115 @@
+model_name: hey_kino
+target_phrase:
+- hey kino
+- hey keeno
+custom_negative_phrases:
+- alexa
+- alexa stop
+- casino
+- casino night
+- chino
+- chinos
+- cinema
+- come here
+- domino
+- good night
+- he knows
+- hello
+- hey alexa
+- hey are you coming
+- hey bheem
+- hey bixby
+- hey bring water
+- hey bunny
+- hey call mom
+- hey canoe
+- hey chintu
+- hey come here
+- hey cortana
+- hey gino
+- hey gita
+- hey go there
+- hey google
+- hey he knows
+- hey he nose
+- hey hello
+- hey how are you
+- hey kavya
+- hey keep it
+- hey keep quiet
+- hey kenny
+- hey keno
+- hey kim
+- hey kina
+- hey kindly
+- hey king
+- hey kinnu
+- hey kiran
+- hey kishore
+- hey kittu
+- hey kumar
+- hey listen
+- hey look
+- hey meena
+- hey nina
+- hey nino
+- hey no
+- hey penny
+- hey pinky
+- hey see this
+- hey siri
+- hey sit down
+- hey stop it
+- hey tina
+- hey tino
+- hey turn on the tv
+- hey veena
+- hey wait
+- hey what is this
+- hey you know
+- keanu
+- key note
+- keynote speaker
+- kilo
+- kimono
+- kind of
+- kinda
+- kindle
+- nino
+- okay google
+- piano
+- play a song
+- reno
+- she knows
+- siri
+- stop
+- thank you
+- turn left
+- what time is it
+- who knows
+n_samples: 30000
+n_samples_val: 3000
+tts_batch_size: 50
+augmentation_batch_size: 16
+piper_sample_generator_path: ./piper-sample-generator
+output_dir: ./models
+rir_paths:
+- ./data/mit_rirs
+background_paths:
+- ./data/background
+background_paths_duplication_rate:
+- 1
+false_positive_validation_data_path: ./data/validation_set_features.npy
+augmentation_rounds: 1
+feature_data_files:
+  ACAV100M_sample: ./data/openwakeword_features_ACAV100M_2000_hrs_16bit.npy
+batch_n_per_class:
+  ACAV100M_sample: 1024
+  adversarial_negative: 70
+  positive: 70
+model_type: dnn
+layer_size: 32
+steps: 50000
+max_negative_weight: 1500
+target_false_positives_per_hour: 0.2
+generate_adversarial: false

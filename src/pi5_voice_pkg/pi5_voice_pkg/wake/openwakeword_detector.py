@@ -28,10 +28,12 @@ class OpenWakeWordDetector(WakeDetector):
             threshold=float(params.get('wake_threshold', 0.5)),
             verifier_path=params.get('wake_verifier_path', ''),
             verifier_threshold=float(params.get('wake_verifier_threshold', 0.3)),
+            vad_threshold=float(params.get('wake_vad_threshold', 0.0) or 0.0),
         )
 
     def __init__(self, model_path: str = '', wake_word: str = 'hey_jarvis', threshold: float = 0.5,
-                 verifier_path: str = '', verifier_threshold: float = 0.3):
+                 verifier_path: str = '', verifier_threshold: float = 0.3,
+                 vad_threshold: float = 0.0):
         try:
             import openwakeword
             from openwakeword.model import Model
@@ -40,7 +42,11 @@ class OpenWakeWordDetector(WakeDetector):
 
         path = model_path
         if not path:
-            matches = [p for p in openwakeword.get_pretrained_model_paths() if wake_word in p]
+            try:
+                pretrained = openwakeword.get_pretrained_model_paths('onnx')
+            except TypeError:
+                pretrained = openwakeword.get_pretrained_model_paths()
+            matches = [p for p in pretrained if wake_word in p]
             if not matches:
                 raise WakeUnavailable(
                     f'no pretrained model matches wake_word={wake_word!r} and no '
@@ -57,8 +63,21 @@ class OpenWakeWordDetector(WakeDetector):
             stem = os.path.splitext(os.path.basename(path))[0]
             kwargs = {'custom_verifier_models': {stem: verifier_path},
                       'custom_verifier_threshold': verifier_threshold}
+        # openWakeWord 0.6 (wakeword_models=, ONNX chosen explicitly; its default is
+        # tflite). 0.4 took wakeword_model_paths= and was ONNX-only. The library
+        # version MUST match the one the model was trained with: 0.4.0 shipped an
+        # older embedding_model.onnx, and on the Pi it scored the owner's "Hey Kino"
+        # through the speaker 0.11-0.29 where 0.6.0 scored 0.97-0.99 (2026-12-01).
         try:
-            self._model = Model(wakeword_model_paths=[path], **kwargs)
+            try:
+                # vad_threshold > 0: a score only counts if Silero VAD heard speech
+                # 0.4-0.56 s before it. Live 2026-12-01 the model fired 13x in 30 min on
+                # faint room noise (-40..-50 dB, no speech); with VAD 0.5 the saved fire
+                # clips that still fired dropped 10 -> 3, owner's "Hey Kino" 41/41 kept.
+                self._model = Model(wakeword_models=[path], inference_framework='onnx',
+                                    vad_threshold=vad_threshold, **kwargs)
+            except TypeError:
+                self._model = Model(wakeword_model_paths=[path], **kwargs)
         except Exception as e:  # bad/missing file, onnx load failure, etc.
             raise WakeUnavailable(f'failed to load wake model {path!r}: {e}') from e
 

@@ -61,12 +61,14 @@ from . import relevance
 from .vad_gate import GateConfig, evaluate as gate_utterance
 from .vad_silero import SileroVad, VadUnavailable
 from .wake_cue import DEFAULT_DELAY_S, CueGate
+from .end_phrase import DEFAULT_END_PHRASES, is_end_phrase
 from .stt_providers import REGISTRY, ProviderUnavailable
 from .stt_providers.local_whisper import LocalWhisperProvider
 from .wake import REGISTRY as WAKE_REGISTRY, WakeUnavailable
 from .wake_log import WakeLog
 
 SAMPLE_RATE = 16000
+TRANSCRIBE_GRACE_S = 3.0   # acoustic mode: window held while an utterance is transcribed
 FRAME_MS = 30
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000  # 480
 PRE_PAD_FRAMES = 10       # default lead-in (~300 ms); the lead_in_s param sets it
@@ -161,6 +163,12 @@ class STTNode(Node):
         # they count only at the start of the sentence. [''] = none.
         self.declare_parameter('wake_leading_aliases', [''])
         self.declare_parameter('stop_words', ['stop'])
+        # Acoustic mode: a sentence that is only an ending ("thanks Kino", "that's all",
+        # "go to sleep") puts the robot to sleep at once; nothing goes to the brain.
+        self.declare_parameter('end_phrases', list(DEFAULT_END_PHRASES))
+        # Acoustic mode: a soft falling chime when the robot stops listening, so the
+        # owner knows "Hey Kino" is needed again (owner 2026-12-02).
+        self.declare_parameter('sleep_cue', True)
         self.declare_parameter('stt_provider', 'local')       # local | sherpa | sarvam | soniox | apple
         self.declare_parameter('stt_source_language', 'te')   # Telugu source for cloud translate
         self.declare_parameter('stt_target_language', 'en')
@@ -170,6 +178,7 @@ class STTNode(Node):
         self.declare_parameter('wake_word', 'hey_jarvis')  # bundled stand-in until kino.onnx
         self.declare_parameter('wake_model_path', '')      # explicit .onnx (custom Kino) wins
         self.declare_parameter('wake_threshold', 0.5)
+        self.declare_parameter('wake_vad_threshold', 0.0)   # >0: wake needs speech (Silero) too
         # Personal verifier trained on the owner's own clips (optional; see
         # docs/voice/WAKE_WORD_INTEGRATION.md). Runs only on frames the base model
         # already likes, and its score replaces the base score there.
@@ -222,6 +231,8 @@ class STTNode(Node):
         self._aliases = [a.lower() for a in self.get_parameter('wake_aliases').value]
         self._leading_aliases = [a.lower() for a in self.get_parameter('wake_leading_aliases').value if a]
         self._stop_words = [w.lower() for w in self.get_parameter('stop_words').value]
+        self._end_phrases = [p for p in self.get_parameter('end_phrases').value if p]
+        self._sleep_cue = bool(self.get_parameter('sleep_cue').value)
         self._require_wake = bool(self.get_parameter('require_wake').value)
         provider_name = self.get_parameter('stt_provider').value
         src_lang = self.get_parameter('stt_source_language').value
@@ -333,7 +344,8 @@ class STTNode(Node):
              'wake_model_path': self.get_parameter('wake_model_path').value,
              'wake_threshold': self.get_parameter('wake_threshold').value,
              'wake_verifier_path': self.get_parameter('wake_verifier_path').value,
-             'wake_verifier_threshold': self.get_parameter('wake_verifier_threshold').value},
+             'wake_verifier_threshold': self.get_parameter('wake_verifier_threshold').value,
+             'wake_vad_threshold': self.get_parameter('wake_vad_threshold').value},
         )
         self._acoustic = self._wake is not None
         self._awake = False
@@ -344,6 +356,11 @@ class STTNode(Node):
         self._follow_up_s = float(self.get_parameter('follow_up_window_s').value)
         self._max_follow_ups = int(self.get_parameter('max_follow_ups').value)
         self._follow_ups = 0           # unnamed turns since the last named one
+        self._wake_turn_pending = False  # acoustic: wake word fired, its command not heard yet
+        # The last 2.5 s before every wake-word fire is saved (logs/wake/clips/*-wake-fire.wav):
+        # false wakes cannot be fixed without hearing what fired them, and they are the
+        # best hard negatives for the next model (2026-12-01: unexplained room wakes).
+        self._wake_hist = collections.deque(maxlen=int(2500 / FRAME_MS))
         self._wake_log = WakeLog(self.get_parameter('wake_log_dir').value,
                                  self._aliases + self._leading_aliases,
                                  keep_clips=bool(self.get_parameter('wake_log_clips').value),
@@ -535,6 +552,7 @@ class STTNode(Node):
 
         # ── ASLEEP (acoustic mode): only the cheap wake detector runs, no transcription ──
         if self._acoustic and not self._awake:
+            self._wake_hist.append(frame)
             try:
                 fired = self._wake.process(frame)
                 self._wake_peak = max(self._wake_peak, getattr(self._wake, 'last_score', 0.0))
@@ -552,8 +570,13 @@ class STTNode(Node):
                     self._in_speech = False
                     self._silence_run = 0
                     self._voiced_frames = 0
+                    self._follow_ups = 0
+                    self._wake_turn_pending = True     # the next sentence is THE command
                     self._cue.on_wake(time.monotonic())
-                    self.get_logger().info(f'wake word {self._wake_label!r} detected — listening')
+                    score = float(getattr(self._wake, 'last_score', 0.0))
+                    self.get_logger().info(f'wake word {self._wake_label!r} detected (score {score:.2f}) — listening')
+                    self._save_wake_fire(list(self._wake_hist), score)
+                    self._wake_hist.clear()
                     self._debug_vad_pub.publish(String(data=f'wake: {self._wake_label} — listening'))
             except Exception:
                 self.get_logger().error(f'wake detector failed\n{traceback.format_exc()}')
@@ -587,6 +610,8 @@ class STTNode(Node):
                 self._wake.reset()
                 self.get_logger().info('follow-up window closed — asleep')
                 self._debug_vad_pub.publish(String(data='asleep'))
+                if self._sleep_cue:
+                    self._cue_pub.publish(String(data='sleep'))
             return
 
         self._utterance.append(frame)
@@ -650,8 +675,11 @@ class STTNode(Node):
         self._silence_run = 0
         self._ring.clear()
         if self._acoustic:
-            # keep the session alive: reset the follow-up window on every captured command
-            self._awake_until = time.monotonic() + self._follow_up_s
+            # Hold the window only while this utterance is transcribed; a real command
+            # then reopens the full follow-up window (_forward). It used to reopen the
+            # full 9 s on EVERY captured sound: room noise transcribed as "" kept the
+            # robot awake for over a minute (2026-12-01, 336 -> 412 s).
+            self._awake_until = max(self._awake_until, time.monotonic() + TRANSCRIBE_GRACE_S)
         ms = len(frames) * FRAME_MS
         self._debug_vad_pub.publish(String(data=f'utterance detected: {len(frames)} frames (~{ms}ms)'))
         pcm = np.frombuffer(b''.join(frames), dtype=np.int16).astype(np.float32) / 32768.0
@@ -774,7 +802,31 @@ class STTNode(Node):
         # (acoustic mode) or name-gating is disabled (require_wake: False) — the agent
         # prompt knows its own name and judges relevance.
         if self._acoustic:
-            self._log_wake('acoustic', alias=True, sent=text)
+            # Same follow-up rule as the name gate: after the wake word, the command
+            # plus max_follow_ups more, then "Hey Kino" again. Without it, room talk
+            # kept the window open forever (owner test 2026-12-01: "Rakesh", "Chhoto",
+            # "Can you go to movie tomorrow?" all went to the brain). A sentence with
+            # the name restarts the count (the wake model is not running while awake).
+            if is_end_phrase(text, self._aliases, self._end_phrases):
+                self.get_logger().info(f'end phrase -- going to sleep: {text!r}')
+                self._log_wake('end-phrase')
+                self._awake_until = 0.0          # the audio thread puts us to sleep (+ chime)
+                return
+            named = strip_alias(text, self._aliases) is not None
+            if self._wake_turn_pending or named:
+                self._wake_turn_pending = False
+                self._follow_ups = 0
+                self._log_wake('acoustic', alias=True, sent=text)
+            elif self._follow_ups >= self._max_follow_ups:
+                self.get_logger().info(
+                    f'follow-up limit ({self._max_follow_ups}) -- say "Hey Kino" again: {text!r}')
+                self._log_wake('follow-up-limit')
+                self._awake_until = 0.0          # the audio thread puts us to sleep
+                return
+            else:
+                self._follow_ups += 1
+                self._log_wake('acoustic-follow-up', sent=text,
+                               follow_ups_left=self._max_follow_ups - self._follow_ups)
             self._forward(text)
             return
         if not self._require_wake:
@@ -859,6 +911,20 @@ class STTNode(Node):
 
         self.get_logger().info(f'not addressed to me — ignored: {text!r}')
         self._log_wake('ignored')
+
+    def _save_wake_fire(self, frames, score: float) -> None:
+        """Wake-log line + clip of the audio that fired the wake word (off the audio thread)."""
+        if not frames:
+            return
+        pcm = np.frombuffer(b''.join(frames), dtype=np.int16).astype(np.float32) / 32768.0
+
+        def write():
+            try:
+                self._wake_log.record('', 'wake-fire', pcm=pcm, sample_rate=SAMPLE_RATE,
+                                      alias=True, score=round(score, 3))
+            except Exception:
+                self.get_logger().warning(f'could not save the wake-fire clip\n{traceback.format_exc()}')
+        threading.Thread(target=write, daemon=True).start()
 
     def _log_wake(self, decision: str, alias: bool = False, **extra) -> None:
         """One wake-log line for the utterance being gated (wake_log.py)."""

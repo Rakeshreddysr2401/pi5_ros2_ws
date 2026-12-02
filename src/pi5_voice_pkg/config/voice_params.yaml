@@ -24,8 +24,9 @@ pi5_audio_device:
     bt_mic_gain: 1.0
     bt_mic_gains: ["D6:AA:BB:59:EF:B6=4.0"]   # boAt Stone 650
     # Substring of the wired device: the mic while the Stone plays (A2DP), and
-    # mic + speaker when no Bluetooth device is up. Was "Blackwire" (gone).
-    wired_fallback: "AM-C28"
+    # mic + speaker when no Bluetooth device is up. Was "Blackwire", then "AM-C28";
+    # owner 2026-11-29: the AIRHUG 21 USB mic (mic only, no speaker) is the mic, always.
+    wired_fallback: "AIRHUG"
     # Its gain, set every time it is routed. Found at 400% (+36 dB) 2026-10-10:
     # an empty room clipped and every sound looked like speech.
     wired_mic_gain: 1.0
@@ -110,13 +111,25 @@ pi5_stt_node:
     # Acoustic wake word (openWakeWord). While asleep the node transcribes NOTHING
     # until it hears the wake word, then listens for follow_up_window_s. Set
     # wake_detector: transcript_alias to disable it and use the legacy name-in-text gate.
-    wake_detector: transcript_alias
-    wake_word: kino
-    wake_model_path: /home/rakhi24/ros2_ws/src/langrobo_ros/models/wake/kino.onnx
-    wake_threshold: 0.45
+    # Owner 2026-12-01: "Hey Kino", own model trained on the laptop (~/kino_wake ->
+    # scripts/wake_training/, docs/voice/WAKE_WORD_HEY_KINO.md). v10 = streamed features
+    # (same pipeline as here: openwakeword 0.6.0, same embedding model), owner's own
+    # recordings, the speaker->room->mic channel measured on this robot, today's room
+    # audio and the live false wakes as negatives.
+    # Owner test set through THIS detector (VAD on): 41/41 caught; replayed through the
+    # Stone 35/41; sound-alikes ("Hey Keno", "Hey Gino"...) 10/29; held-out room 0/h.
+    # Owner priority: never miss "Hey Kino" -> 0.7; a rare false wake is acceptable.
+    wake_detector: openwakeword
+    wake_word: hey_kino
+    wake_model_path: /home/rakhi24/ros2_ws/src/langrobo_ros/models/wake/hey_kino_v10.onnx
+    wake_threshold: 0.7
+    # Wake also needs Silero VAD speech >= 0.5 just before it (openWakeWord vad_threshold).
+    # Live 2026-12-01: 13 false wakes in 30 min on faint room noise; offline on those
+    # clips 10 -> 3 fired; owner test 41/41 kept, through the speaker 36 -> 34 /41.
+    wake_vad_threshold: 0.5
     wake_verifier_path: ""                  # optional personal verifier: /home/rakhi24/ros2_ws/src/langrobo_ros/models/wake/kino_verifier.pkl
     follow_up_window_s: 9.0
-    max_follow_ups: 2        # then the name again -- background talk chained forever without it
+    max_follow_ups: 4        # owner 2026-12-02: 2 cut real conversations short; then the name again
     wake_aliases: ["hey kino", "kino", "hi kino", "hello kino", "keeno", "hey keeno"]
     # none. Not [] -- an empty list leaves a ROS string-list parameter
     # uninitialised and stt_node would not start; "" entries are dropped.
@@ -125,7 +138,7 @@ pi5_stt_node:
     # turn, then follow_up_window_s / max_follow_ups for the replies. It was OFF
     # from 2026-10-12 (every sentence went to the brain), and room talk like
     # "Okay." / "Yeah." became queued turns. false = answer everything.
-    require_wake: false
+    require_wake: true       # owner 2026-11-29: back on -- room talk and songs started turns
     # 'name' = the name in the text + the follow-up window, nothing else.
     # 'llm' = a sentence without the name is put to the brain's LLM as a yes/no
     # (relevance.py, slot 4) -- it dropped real commands whenever the Mac was
@@ -143,6 +156,10 @@ pi5_stt_node:
     wake_cue_delay_s: 0.4
     # Any of these ALONE (no name needed) halts speech AND the wheels (agent_node._on_tts_stop).
     stop_words: ["stop", "halt", "freeze", "quiet", "silence"]
+    # Owner 2026-12-02: a soft falling chime when the robot stops listening, and
+    # "thanks Kino" / "that's all" / "bye" / "go to sleep" end the conversation at once
+    # (the list lives in end_phrase.py; set end_phrases here to change it).
+    sleep_cue: true
     # Noise gate before the cloud call — see vad_gate.py. 0.05 clears the
     # measured Bluetooth-mic noise floor (~0.029) with margin; the old 0.012
     # shipped below that floor, so idle-room noise passed this check and only

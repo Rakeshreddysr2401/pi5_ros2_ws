@@ -52,6 +52,43 @@ def heard_chime(sr: int = 24000) -> np.ndarray:
     return np.concatenate(out).astype(np.float32)
 
 
+def sleep_chime(sr: int = 24000) -> np.ndarray:
+    """Two soft FALLING notes (A6 -> E6), ~0.25 s, quieter than heard_chime.
+
+    Played when the robot stops listening (follow-up window over, limit reached, or
+    "thanks Kino"), so the owner knows "Hey Kino" is needed again (2026-12-02).
+    """
+    out = []
+    for f, dur in ((1760.0, 0.09), (1318.5, 0.16)):
+        t = np.arange(int(sr * dur)) / sr
+        env = np.minimum(1.0, np.minimum(t / 0.008, (dur - t) / 0.06))
+        out.append(0.18 * np.sin(2 * np.pi * f * t) * env)
+    return np.concatenate(out).astype(np.float32)
+
+
+def trim_silence(samples: np.ndarray, sr: int, floor_db: float = -40.0, keep_s: float = 0.05) -> np.ndarray:
+    """Cut leading/trailing silence (below floor_db of the peak, 10 ms frames), keep keep_s.
+
+    The cues are rendered once and play after EVERY wake word with the mic muted.
+    Sarvam returned 9.0 s for "cheppandi boss" (2026-12-01): ~8 s of it silence, so the
+    mic stayed muted ~9 s after each wake and the owner's question was never heard.
+    """
+    x = np.asarray(samples, dtype=np.float32).reshape(-1)
+    f = max(1, sr // 100)
+    n = len(x) // f
+    if n == 0:
+        return samples
+    rms = np.sqrt((x[:n * f].reshape(n, f) ** 2).mean(1))
+    peak = float(rms.max())
+    if peak <= 0:
+        return samples
+    loud = np.flatnonzero(rms > peak * 10 ** (floor_db / 20))
+    keep = int(keep_s * sr)
+    a = max(0, loud[0] * f - keep)
+    b = min(len(x), (loud[-1] + 1) * f + keep)
+    return samples[a:b]
+
+
 class TTSNode(Node):
     def __init__(self):
         super().__init__('pi5_tts_node')
@@ -202,6 +239,7 @@ class TTSNode(Node):
         # so the owner knows it is being worked on (owner, 2026-10-04: "I can't
         # tell whether it processed or not"). Made here, no provider needed.
         self._cues['heard'] = (heard_chime(24000), 24000)
+        self._cues['sleep'] = (sleep_chime(24000), 24000)   # robot stopped listening
         self._cue_lock = threading.Lock()
         if bool(self.get_parameter('cue_enabled').value):
             threading.Thread(target=self._render_cues, daemon=True).start()
@@ -237,6 +275,11 @@ class TTSNode(Node):
     def _on_speech(self, msg: String):
         self._q.put(msg.data)
 
+    CUE_DEFAULTS = {'cue_text': 'Yes boss', 'cue_wait_text': 'One moment'}
+
+    def _english_cue_text(self, param: str) -> str:
+        return self.CUE_DEFAULTS.get(param, '')
+
     def _render_cues(self) -> None:
         """Pre-render every cue once, in the robot's own voice."""
         provider = self._provider
@@ -252,22 +295,40 @@ class TTSNode(Node):
             text = (self.get_parameter(param).value or '').strip()
             if not text:
                 continue
+            used = provider.name
             try:
                 self._cues[key] = provider.synthesize(text)
-            except Exception:
+            except Exception as e:
+                # The fallback voice (Piper, English) cannot read another script: given
+                # "cheppandi boss" in Telugu letters it produced 9 s of noise (2026-12-01,
+                # Sarvam out of credits) that the mic then heard as "Tabo Tabo". If the cue
+                # is in another language, the fallback says the English default instead.
+                if language and not language.startswith('en'):
+                    text = self._english_cue_text(param)
+                used = f'{self._fallback.name} (fallback: {provider.name} failed: {str(e)[:80]})'
                 try:
                     self._cues[key] = self._fallback.synthesize(text)
                 except Exception:
                     self.get_logger().warning(f'could not render the {key!r} cue {text!r}')
                     continue
-            self.get_logger().info(f'{key} cue ready: {text!r} ({provider.name})')
+            samples, sr = self._cues[key]
+            raw_s = len(samples) / sr
+            self._cues[key] = (trim_silence(samples, sr), sr)
+            self.get_logger().info(f'{key} cue ready: {text!r} ({used}, '
+                                   f'{len(self._cues[key][0]) / sr:.2f} s, '
+                                   f'{raw_s:.2f} s before trimming silence)')
 
     def _on_cue(self, msg: String) -> None:
-        """Play the acknowledgement — short, and NOT an utterance.
+        """Play the acknowledgement through the speech queue, so the mic is muted.
 
-        It deliberately does not touch /voice/tts_speaking: that flag mutes
-        the mic, and muting for half a second here would clip the start of
-        the command the user is about to say.
+        It used to play directly WITHOUT /voice/tts_speaking, to avoid clipping
+        a command the user starts at once. Measured 2026-12-01 (acoustic wake,
+        boAt Stone over Bluetooth): the mic heard the cue itself -- the robot sent
+        "Tabo Tabo" (its own "cheppandi boss") to the brain, or a 9 s empty
+        utterance that swallowed the owner's real question. The cue only plays
+        after the user has PAUSED (wake_cue.CueGate), so muting for it clips
+        nothing; the play loop also waits out the Bluetooth delay before
+        unmuting, and stt_node restarts the follow-up window when it ends.
         """
         audio = self._cues.get((msg.data or 'wake').strip() or 'wake')
         if audio is None or not self._audio_ready or self._speaking:
@@ -276,7 +337,9 @@ class TTSNode(Node):
             return                                  # one cue at a time
         try:
             samples, sr = audio
-            self._play(samples, sr, self._generation)
+            gen = self._generation
+            self._audio_q.put((gen, samples, sr))
+            self._audio_q.put((gen, None, None))     # end marker -> drain, then unmute
         except Exception:
             self.get_logger().debug('cue playback failed')
         finally:
