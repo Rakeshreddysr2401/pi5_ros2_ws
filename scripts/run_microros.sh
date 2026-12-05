@@ -12,6 +12,13 @@
 
 set -eo pipefail
 TRANSPORT="${1:-serial}"
+
+# Flashing the ESP32 without sudo (2026-12-05): while this file exists the agent
+# waits here and leaves the serial port free, so arduino-cli can upload. Touch it,
+# kill MicroXRCEAgent (systemd restarts this script into the wait), flash, then
+# delete the file and the agent comes back on its own. firmware/FLASHING.md.
+PAUSE_FILE="${MICROROS_PAUSE_FILE:-$HOME/.microros_pause}"
+while [ -e "$PAUSE_FILE" ]; do sleep 1; done
 # The wheels' ESP32 by the USB SOCKET it is in, not by-id (2026-10-19): the
 # front-sonar ESP32 (a second board, same CP2102 chip) has the SAME by-id
 # (...CP2102..._0001: a generic serial number), so with both plugged in by-id
