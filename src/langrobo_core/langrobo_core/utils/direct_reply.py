@@ -22,11 +22,24 @@ _SEPARATORS = re.compile(r"\s+(?:\||-|–|—|:|//)\s+")
 MAX_TITLE_WORDS = 7
 
 
+_JUNK = re.compile(r"^(official( music| lyric(al)?)?( video| audio)?|lyrics?|lyrical|full (video|song|audio)"
+                   r"|hd|4k|audio|video|visuali[sz]er|slowed( & reverb)?|reverb)$", re.IGNORECASE)
+
+
 def short_title(title: str) -> str:
     """A song/stream title as a person would say it: no emoji, no (Official
-    Video) / [4K], the part before ' | ' or ' - ', at most 7 words."""
+    Video) / [4K], at most 7 words. "Artist - Song" keeps both halves (live
+    2026-12-13 "Post Malone, Swae Lee - Sunflower" was read as just the artists);
+    a junk half ("| Official Video") is dropped."""
     t = _BRACKETS.sub(" ", title or "")
-    t = _SEPARATORS.split(t)[0]
+    halves = [h.strip() for h in _SEPARATORS.split(t) if h.strip()]
+    halves = [h for h in halves if not _JUNK.match(_NOT_WORDY.sub(" ", h).strip())] or halves[:1]
+    if len(halves) >= 2:
+        a, b = (" ".join(_NOT_WORDY.sub(" ", h).split()) for h in halves[:2])
+        if a and b:
+            words = f"{a}, {b}".split()
+            return " ".join(words[:MAX_TITLE_WORDS + 2]).strip(" ,.-")
+    t = halves[0] if halves else ""
     # Emoji and symbols separate a title's parts ("Top Hits 2026 🔥Summer Mix 🎧
     # Shakira, ..."): the name is the first part with at least two words.
     parts = [p.strip() for p in _NOT_WORDY.split(t) if p.strip(" ,.-")]

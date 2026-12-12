@@ -8,7 +8,15 @@ def test_music_play_titles_are_speakable():
     assert direct_reply("music", "playing 🎵 Lo-fi beats to relax") == "Playing Lo-fi beats to relax."
     assert direct_reply("music", "playing Hey, Soul Sister") == "Playing Hey, Soul Sister."
     assert direct_reply("music", "playing Mood Lifter Playlist (Visualizer)") == "Playing Mood Lifter Playlist."
-    assert direct_reply("music", "playing Kesariya - Brahmastra | Official Video") == "Playing Kesariya."
+    assert direct_reply("music", "playing Kesariya - Brahmastra | Official Video") == "Playing Kesariya, Brahmastra."
+    # live 2026-12-13
+    assert direct_reply("music", "playing Post Malone, Swae Lee - Sunflower (Spider-Man: Into the Spider-Verse)") == \
+        "Playing Post Malone, Swae Lee, Sunflower."
+    assert direct_reply("music", "playing Montagem Supersonic - KHAOS, Jmilton (Slowed & Reverb)") == \
+        "Playing Montagem Supersonic, KHAOS, Jmilton."
+    assert direct_reply("music", "playing OFFICIAL: Best Soothing Songs of Bollywood") == \
+        "Playing Best Soothing Songs of Bollywood."
+    assert direct_reply("music", "playing Kesariya | Official Video") == "Playing Kesariya."
 
 
 def test_music_other_ops():
