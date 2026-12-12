@@ -62,9 +62,10 @@ pi5_tts_node:
     # call per wake, same voice as its replies). Set cue_enabled: false for
     # silence; stt_node's wake_cue_delay_s decides WHEN it is appropriate.
     cue_enabled: true
-    # Owner 2026-12-12: a short ding instead of the spoken cue (mic muted far less
-    # long, so "Hey Kino" + an instant request is heard). voice = say cue_text.
-    wake_cue_style: chime
+    # Owner 2026-12-13: spoken "Yes boss" after "Hey Kino" (the 0.15 s ding was
+    # not heard: the boAt Stone drops the start of a sound after idle).
+    # voice = say cue_text; chime = a 0.15 s ding (mic muted for less time).
+    wake_cue_style: voice
     # Spoken exactly as written: cue_provider is a plain TTS (no translation
     # step), cue_language is the language of the text below. Leave both empty
     # to use tts_provider — but note sarvam_translate would TRANSLATE this,
