@@ -66,6 +66,9 @@ pi5_tts_node:
     # not heard: the boAt Stone drops the start of a sound after idle).
     # voice = say cue_text; chime = a 0.15 s ding (mic muted for less time).
     wake_cue_style: voice
+    # Inaudible noise floor kept playing so the boAt Stone never sleeps: after a
+    # few seconds of silence it cut the first ~0.5 s of every sound (2026-12-13).
+    speaker_keepalive_dbfs: -50.0
     # Spoken exactly as written: cue_provider is a plain TTS (no translation
     # step), cue_language is the language of the text below. Leave both empty
     # to use tts_provider — but note sarvam_translate would TRANSLATE this,

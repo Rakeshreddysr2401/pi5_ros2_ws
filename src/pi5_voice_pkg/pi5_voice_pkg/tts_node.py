@@ -136,6 +136,9 @@ class TTSNode(Node):
         # a dead robot. Same render-once rule as the wake cue.
         self.declare_parameter('cue_wait_text', 'One moment')
         self.declare_parameter('cue_enabled', True)
+        # An inaudible noise floor kept playing so the speaker never sleeps
+        # (dBFS; 0 = off). See _start_keepalive.
+        self.declare_parameter('speaker_keepalive_dbfs', -50.0)
         # chime: a short ding after "Hey Kino" (mic muted ~0.15 s); voice: say cue_text.
         self.declare_parameter('wake_cue_style', 'voice')
         # The cue is usually spoken by the provider above, but that one may
@@ -213,6 +216,9 @@ class TTSNode(Node):
         # pipeline just finished smoothing out.
         self._stream = None
         self._stream_sr = None
+        self._keepalive = None               # see _start_keepalive
+        self._keepalive_amp = 0.0
+        self._keepalive_rng = np.random.default_rng()
         # _on_stop runs on the ROS spin thread and closes the output stream;
         # _play runs on the playback thread and writes to it. Closing a
         # PortAudio stream out from under an in-flight write is a native-level
@@ -380,10 +386,49 @@ class TTSNode(Node):
         self._audio_ready = ready
         if ready:
             self.get_logger().info('audio ready — speaker available')
+            self._start_keepalive()
         else:
             self.get_logger().warning('audio not ready — dropping speech until the speaker is back')
             # The sink is gone; the open stream points at nothing.
             self._close_stream()
+            self._stop_keepalive()
+
+    def _start_keepalive(self) -> None:
+        """Keep the speaker awake with an inaudible noise floor (-50 dBFS).
+
+        The boAt Stone sleeps after a few seconds of silence and fades back in over
+        ~0.5 s, so the start of every sound after a pause was lost. Measured
+        2026-12-13 (mic recordings of the 0.84 s "Yes boss"): after 3 s / 12 s of
+        silence only 0.42 s / 0.20 s of it came out, quiet; back to back it was
+        whole. With this floor playing, all four came out whole at the same level,
+        and the mic (AIRHUG, noise cancel on) heard none of it. A separate stream:
+        PipeWire mixes it under the speech, which keeps its own per-utterance stream.
+        """
+        dbfs = float(self.get_parameter('speaker_keepalive_dbfs').value or 0.0)
+        if dbfs >= 0 or self._keepalive is not None:
+            return
+        self._keepalive_amp = 10 ** (dbfs / 20)
+
+        def fill(outdata, frames, _time, _status):
+            outdata[:, 0] = self._keepalive_rng.standard_normal(frames) * self._keepalive_amp
+
+        try:
+            self._keepalive = sd.OutputStream(samplerate=48000, channels=1, dtype='float32',
+                                              device=self._out_device, callback=fill)
+            self._keepalive.start()
+            self.get_logger().info(f'speaker keep-alive on ({dbfs:.0f} dBFS, inaudible)')
+        except Exception as e:
+            self._keepalive = None
+            self.get_logger().warning(f'speaker keep-alive could not start: {e}')
+
+    def _stop_keepalive(self) -> None:
+        ka, self._keepalive = self._keepalive, None
+        if ka is not None:
+            try:
+                ka.stop()
+                ka.close()
+            except Exception:
+                self.get_logger().debug('closing the keep-alive stream failed')
 
     def _assume_ready(self):
         self._ready_fallback.cancel()
@@ -392,6 +437,7 @@ class TTSNode(Node):
                 f'no /voice/audio_ready after {AUDIO_READY_TIMEOUT_S:.0f}s — is '
                 'audio_device_node running? Playing to the system default anyway.')
             self._audio_ready = True
+            self._start_keepalive()
 
     def _on_stop(self, msg: String):
         """Abandon everything queued and playing, right now."""
