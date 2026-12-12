@@ -99,6 +99,19 @@ def classify(text: str) -> Pick | None:
     return pick
 
 
+def nearest(text: str) -> str | None:
+    """The bucket nearest in meaning ("abstain" = not a robot request), or None
+    when the router is off / not ready / failed. Not counted in stats."""
+    router = _router
+    if router is None or mode() == "off":
+        return None
+    try:
+        return router.classify(text).nearest
+    except Exception as e:
+        logger.warning("intent router failed: %s", e)
+        return None
+
+
 def record_outcome(pick: Pick | None, actual_agent: str | None, acted: bool) -> dict | None:
     """Compare the pick with the agent that answered; the log fields, or None."""
     if pick is None or not actual_agent:

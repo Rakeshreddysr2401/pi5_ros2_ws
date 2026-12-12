@@ -238,6 +238,15 @@ _MOTION_REQUEST = re.compile(
 
 # the agents that can move the wheels, from their tool sets (registry.py): any
 # agent bound to move_robot. Not a hand-kept name list.
+# "[Time now: ...] " and similar tags agent_node puts before the user's words.
+_PREFIX_TAG = re.compile(r"^(\s*\[[^\]]*\]\s*)+")
+
+
+def _intent_nearest(text: str) -> str | None:
+    from .. import routing          # lazy: keeps graph import free of the embedder
+    return routing.nearest(text)
+
+
 _MOVERS = tuple(name for name, spec in SPECS.items()
                 if any(getattr(t, "name", "") == "move_robot" for t in spec.tools))
 
@@ -265,6 +274,17 @@ def _motion_backstop(agent_name: str, state: AgentState, out: dict) -> Command |
         return None
     query = last_user_query(state)
     if "[SYSTEM]" in query or not _MOTION_REQUEST.search(query):
+        return None
+    # The words match, but the meaning may not be a request to move: "Can we go
+    # to the movie tomorrow?" (live 2026-12-13) was forced to navigate, which
+    # answered "tell me the direction and distance". The intent model (trained
+    # examples, not a word list) puts outings and plans in "abstain" and every
+    # measured drive request ("go to the kitchen", "follow me", the merged
+    # 2026-10-10 transcript) in navigate. Only an "abstain" vetoes; model off or
+    # not ready -> the backstop works exactly as before.
+    if _intent_nearest(_PREFIX_TAG.sub("", query)) == "abstain":
+        logger.info("Movement backstop skipped: words match but the meaning is "
+                    "not a robot request (query: %r)", query[:80])
         return None
 
     attempted = ", ".join(tc.get("name", "?") for tc in tool_calls) or "answered directly"

@@ -107,3 +107,24 @@ def test_wrapper_discards_the_false_claim():
     texts = [m.content for m in out.update["messages"]]
     assert not any("I am following you now" in t for t in texts)
     assert out.update["agent_run_counts"]["chat"] == 1
+
+
+def test_meaning_veto_plans_and_outings(monkeypatch):
+    import langrobo_core.graph.build as b
+    seen = []
+    monkeypatch.setattr(b, "_intent_nearest", lambda t: seen.append(t) or "abstain")
+    q = "[Time now: 1:42 AM, say: eighteen minutes to two at night] Can we go to the movie tomorrow?"
+    assert _motion_backstop("chat", _state(q), _spoke("Sure, which movie?")) is None
+    assert seen == ["Can we go to the movie tomorrow?"]
+
+
+def test_meaning_navigate_still_forces(monkeypatch):
+    import langrobo_core.graph.build as b
+    monkeypatch.setattr(b, "_intent_nearest", lambda t: "navigate")
+    assert _motion_backstop("chat", _state("go to the kitchen"), _spoke("Okay.")) is not None
+
+
+def test_model_not_ready_works_as_before(monkeypatch):
+    import langrobo_core.graph.build as b
+    monkeypatch.setattr(b, "_intent_nearest", lambda t: None)
+    assert _motion_backstop("chat", _state(MERGED), _spoke()) is not None
