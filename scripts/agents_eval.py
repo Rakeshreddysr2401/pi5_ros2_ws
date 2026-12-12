@@ -154,6 +154,12 @@ TOOL_RESULTS = {
     "music": _music_result,
     "set_reminder": _reminder_result,
     "tavily_search": "Hyderabad weather today: overcast, 24 C, light breeze, no rain expected.",
+    "speaker_volume": lambda a: f"volume {a.get('level') if (a.get('level') or -1) >= 0 else 60 + int(a.get('change') or 0)}%",
+    "household_list": lambda a: ("Added to the shopping list: milk." if a.get("action") == "add"
+                                 else "Shopping list: milk, eggs, rice."),
+    "reminders": lambda a: ("Cancelled: alarm, at 6:00 AM tomorrow." if a.get("action") == "cancel"
+                            else "Set: alarm, at 6:00 AM tomorrow; timer for tea, in 4 minutes."),
+    "send_telegram_message": "Message sent to Amma.",
     "send_telegram_photo": "Photo sent to Rakesh.",
     "ask_photos": "helmet: on the floor, about 1.1 m straight ahead (seen 2 min ago)",
     "memory": "No matching memory.",
@@ -209,6 +215,22 @@ def cases():
     add("music", "Can you stop the music that you're playing?", call("music", action="stop"), music_playing())
     add("music", "Kesariya stop", call("music", action=lambda a: a in ("stop", "pause")), music_playing())
     add("music", "Next", call("music", action="next"), music_playing())
+
+    # everyday assistant features (what people expect from Alexa/Siri)
+    add("daily", "Increase the volume", call("speaker_volume", change=lambda c: c and int(c) > 0))
+    add("daily", "Set the volume to 40", call("speaker_volume", level=40))
+    add("daily", "Add milk to the shopping list", call("household_list", action="add", items=lambda i: "milk" in (i or "").lower()))
+    add("daily", "What's on my shopping list?", call("household_list", action="show"))
+    add("daily", "What alarms do I have?", call("reminders", action=lambda a: a in (None, "list")))
+    add("daily", "Cancel all my alarms", call("reminders", action="cancel"))
+    add("daily", "Remind me to take my medicine at 9 pm",
+        call("set_reminder", kind="reminder", at=lambda a: "9" in (a or "")))
+    add("daily", "Tell Amma I will be late today", call("send_telegram_message", recipient=lambda r: "amma" in (r or "").lower()))
+    add("daily web", "What's the latest news?", call("tavily_search"))
+    add("daily", "How many kilometres is ten miles?", says("sixteen", "16"))
+    add("daily", "Good morning", says(max_chars=200))
+    add("daily music", "What song is this?", call("music", action="status"), music_playing())
+    add("daily music", "Pause the music", call("music", action="pause"), music_playing())
 
     # alarms / reminders
     add("alarm", "Set alarm for seven minutes", call("set_reminder", minutes=lambda m: m and abs(float(m) - 7) < 0.01))
