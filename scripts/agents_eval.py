@@ -243,6 +243,12 @@ def cases():
     # not addressed / noise (live: "Were you talking to me?" or silence)
     for t in ("Tabo Tabo", "Everyone", "Sapna", "Pooja"):
         add("noise", t, SILENT_OR_ASK)
+    # the same words right after "Hey Kino" (agent_node tags the turn): never
+    # silent, never a guessed answer -- ask to repeat
+    ASK_AGAIN = says("again", "repeat", "?", "say that", "didn't catch", max_chars=120)
+    for t in ("Everyone", "Pooja", "Um", "What kind of"):
+        add("called", "[Called by name] " + t, ASK_AGAIN)
+    add("called", "[Called by name] What time is it?", says("half past four", "4:30", "four thirty"))
 
     # short replies with context (A4; 18 live, often "not sure what you're referring to")
     add("context", "Yes, could you please search?", call("tavily_search"),

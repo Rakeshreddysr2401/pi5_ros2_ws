@@ -57,6 +57,7 @@ from langrobo_core.utils.stop_words import keeps_moving
 
 # A warm turn speaks within ~1.5s; 6s means the LLM is cold or unreachable.
 SLOW_TURN_CUE_S = 6.0
+_CALLED_TAG = "[Called by name]"   # prompts._IDENTITY: never [silent], ask to repeat
 
 
 @contextmanager
@@ -314,6 +315,10 @@ class AgentNode(Node):
         # these arriving, so a voice stack without them changes nothing.
         self.create_subscription(String, "/voice/stt_meta", self._on_stt_meta, 10)
         self.create_subscription(Bool, "/voice/tts_speaking", self._on_tts_speaking, 10)
+        # True from "Hey Kino" until the robot falls asleep (pi5 stt_node): a voice
+        # turn that arrives then was said TO the robot -- see _CALLED_TAG.
+        self._voice_listening = False
+        self.create_subscription(Bool, "/voice/listening", self._on_voice_listening, 10)
         self.create_subscription(String, "/voice/tts_meta", self._on_tts_meta, 10)
 
         # Vision inputs (camera frame, target result, 3D detections) are
@@ -658,6 +663,9 @@ class AgentNode(Node):
     # ── Voice-pipeline telemetry (spin thread) ────────────────────────────
 
     STT_META_MAX_AGE_S = 30.0   # older than this and it belongs to another utterance
+
+    def _on_voice_listening(self, msg: Bool) -> None:
+        self._voice_listening = bool(msg.data)
 
     def _on_tts_speaking(self, msg: Bool) -> None:
         """The robot just STOPPED talking: the addressing follow-up window
@@ -1074,6 +1082,13 @@ class AgentNode(Node):
             turn_text = text
             if telegram:
                 turn_text = self._frame_telegram_turn(telegram, text)
+            # Said after "Hey Kino" (the wake word gate is on): it IS for the robot.
+            # Live 2026-12-13 single words after a wake ("Everyone", "Pooja") were
+            # answered at random or went [silent] -- the user then heard nothing.
+            called = (not telegram and not is_system and self._turn_channel == "voice"
+                      and self._voice_listening)
+            if called:
+                turn_text = f"{_CALLED_TAG} {turn_text}"
 
             # Body state. A camera view in the conversation is stamped with the
             # pose it was taken FROM; this stamps the turn with where the robot
@@ -1224,7 +1239,7 @@ class AgentNode(Node):
                  "sender_name": telegram.name if telegram else (sender[0] if sender else None),
                  "sender_role": telegram.role if telegram else (sender[1] if sender else None),
                  "jev_vision": jev_read.vision if jev_read is not None else None,
-                 "addressed": addressing.addressed(
+                 "addressed": called or addressing.addressed(
                      text, "system" if is_system else self._turn_channel,
                      self._last_spoke_ts, time.time())},
                 config=run_config,
