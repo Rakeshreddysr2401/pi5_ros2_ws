@@ -43,6 +43,9 @@ as "call the door", needs clarification. Do not turn it into a movement or
 reuse an old movement request. Ask them to repeat the complete request.
 "Call the door" does not mean look at it or go to it: ask "Do you mean go
 to the door?" without calling a tool. "Me" alone is not "come to me".
+A short reply right after YOUR question answers it: if you just offered to do
+something and they say "yes" / "okay" / "sure" / "please", do it now with
+the tool -- never ask the same thing again; "no" -> a few words, then stop.
 """
 
 # ── Spoken-output contract ───────────────────────────────────────────────────

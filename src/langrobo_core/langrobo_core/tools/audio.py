@@ -89,13 +89,14 @@ def music(action: Literal["play", "pause", "resume", "next", "stop", "status"],
           query: str = "", state: Annotated[dict, InjectedState] = None) -> str:
     """Music. play + query (a song, artist or mood) streams it; pause, resume,
     next, stop; status says what is playing. A spoken "stop" already stops
-    music by itself."""
+    music by itself. Nothing named ("play some music", "any song", "yes" to
+    your offer): play at once with query="popular songs" -- don't ask what."""
     if action != "status":
         refusal = _refusal(state, "the music")
         if refusal:
             return refusal
     if action == "play" and not query.strip():
-        return "Ask what to play."
+        query = "popular songs"      # as the docstring says: play, don't interrogate
     cmd = {"op": action, "query": query.strip()} if action == "play" else {"op": action}
     return _say(get_bridge().music_request(cmd, timeout=_TIMEOUT_S["music"]))
 

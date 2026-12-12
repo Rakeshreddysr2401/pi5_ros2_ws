@@ -58,7 +58,9 @@ def test_music_requests(sent):
     assert run(A.music, action="play", query="Kesariya", state=OWNER) == "playing Kesariya"
     run(A.music, action="stop", state=OWNER)
     assert [c[1] for c in sent] == [{"op": "play", "query": "Kesariya"}, {"op": "stop"}]
-    assert "what to play" in run(A.music, action="play", query=" ", state=OWNER).lower()
+    # nothing named -> popular songs at once (2026-12-13: "yes" to an offer was asked again)
+    run(A.music, action="play", query=" ", state=OWNER)
+    assert sent[-1][1] == {"op": "play", "query": "popular songs"}
 
 
 def test_guest_refused_but_may_ask_status(sent):
