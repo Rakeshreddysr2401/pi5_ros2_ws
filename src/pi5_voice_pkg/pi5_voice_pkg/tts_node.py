@@ -349,11 +349,19 @@ class TTSNode(Node):
         nothing; the play loop also waits out the Bluetooth delay before
         unmuting, and stt_node restarts the follow-up window when it ends.
         """
-        audio = self._cues.get((msg.data or 'wake').strip() or 'wake')
+        key = (msg.data or 'wake').strip() or 'wake'
+        audio = self._cues.get(key)
+        # Logged, every outcome: a skipped cue was silent, and live 2026-12-13 the
+        # owner said "Hey Kino" twice with no way to tell whether it had played.
         if audio is None or not self._audio_ready or self._speaking:
+            why = ('not rendered' if audio is None else
+                   'no speaker' if not self._audio_ready else 'already speaking')
+            self.get_logger().info(f'cue {key!r} skipped: {why}')
             return
         if not self._cue_lock.acquire(blocking=False):
+            self.get_logger().info(f'cue {key!r} skipped: another cue is playing')
             return                                  # one cue at a time
+        self.get_logger().info(f'cue {key!r}: playing ({len(audio[0]) / audio[1]:.2f} s)')
         try:
             samples, sr = audio
             gen = self._generation

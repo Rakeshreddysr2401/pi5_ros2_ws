@@ -595,8 +595,12 @@ class STTNode(Node):
 
         # ── LISTENING (acoustic awake) or legacy transcript_alias: VAD-segment speech ──
         voiced = self._vad.is_speech(frame, SAMPLE_RATE)
-        if self._cue.armed and self._cue.update(voiced, time.monotonic()):
-            self._cue_pub.publish(String(data='wake'))
+        if self._cue.armed:
+            if self._cue.update(voiced, time.monotonic()):
+                self.get_logger().info('pause after the wake word -- asking for the wake cue')
+                self._cue_pub.publish(String(data='wake'))
+            elif not self._cue.armed:
+                self.get_logger().info('kept talking after the wake word -- no wake cue')
         if self._diag_every and self._dbg_frames % self._diag_every == 0:
             self.get_logger().info(
                 f'[diag] frames={self._dbg_frames} voiced={voiced} '
