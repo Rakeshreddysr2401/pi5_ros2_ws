@@ -135,6 +135,8 @@ class TTSNode(Node):
         # (cold KV cache, or a Mac Mini that moved address) does not look like
         # a dead robot. Same render-once rule as the wake cue.
         self.declare_parameter('cue_wait_text', 'One moment')
+        # Said when nothing was understood right after "Hey Kino" (stt_node).
+        self.declare_parameter('cue_sorry_text', 'Sorry, say that again?')
         self.declare_parameter('cue_enabled', True)
         # An inaudible noise floor kept playing so the speaker never sleeps
         # (dBFS; 0 = off). See _start_keepalive.
@@ -300,7 +302,8 @@ class TTSNode(Node):
     def _on_speech(self, msg: String):
         self._q.put(msg.data)
 
-    CUE_DEFAULTS = {'cue_text': 'Yes boss', 'cue_wait_text': 'One moment'}
+    CUE_DEFAULTS = {'cue_text': 'Yes boss', 'cue_wait_text': 'One moment',
+                    'cue_sorry_text': 'Sorry, say that again?'}
 
     def _english_cue_text(self, param: str) -> str:
         return self.CUE_DEFAULTS.get(param, '')
@@ -316,7 +319,8 @@ class TTSNode(Node):
                 params['language'] = language
             provider = self._build_provider(name or self._provider.name, params)
 
-        for key, param in (('wake', 'cue_text'), ('wait', 'cue_wait_text')):
+        for key, param in (('wake', 'cue_text'), ('wait', 'cue_wait_text'),
+                           ('sorry', 'cue_sorry_text')):
             text = (self.get_parameter(param).value or '').strip()
             if not text or (key == 'wake' and self._wake_chime):
                 continue

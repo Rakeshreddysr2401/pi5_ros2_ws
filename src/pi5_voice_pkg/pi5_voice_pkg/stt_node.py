@@ -74,6 +74,22 @@ FRAME_MS = 30
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000  # 480
 PRE_PAD_FRAMES = 10       # default lead-in (~300 ms); the lead_in_s param sets it
 ROBOT_QUESTION_S = 30.0   # an answer to the robot's question counts this long after it
+# An empty transcript with at least this much loud audio, right after a wake,
+# gets a second recogniser and, failing that, "Sorry, say that again?".
+SECOND_OPINION_MIN_S = 0.6
+
+
+def speech_seconds(pcm: np.ndarray, frame: int = 480, level: float = 0.01) -> float:
+    """Seconds of 30 ms frames louder than `level` (float PCM, 16 kHz)."""
+    n = len(pcm) // frame
+    if n == 0:
+        return 0.0
+    x = np.asarray(pcm[:n * frame], dtype=np.float32).reshape(n, frame)
+    if np.abs(x).max() > 1.5:                      # int16 scale
+        x = x / 32768.0
+    return float((np.sqrt((x ** 2).mean(axis=1)) > level).sum()) * frame / 16000
+
+
 WAKE_TAIL_MS = 400        # less speech than this right after a wake fire = the name's own tail
 END_SILENCE_FRAMES = 20   # ~600ms of silence ends the utterance
 MIN_UTTERANCE_FRAMES = 10  # ~300ms — drop blips shorter than this
@@ -828,8 +844,23 @@ class STTNode(Node):
                 self.get_logger().warning(f'{provider} fallback failed ({e2}); using whisper')
                 text = self._whisper().transcribe(pcm, SAMPLE_RATE)
                 provider = 'local'
-        latency_ms = int((time.monotonic() - t0) * 1000)
         text = text.strip()
+        if (not text and self._acoustic and self._wake_turn_pending
+                and provider != self._fallback.name and speech_seconds(pcm) >= SECOND_OPINION_MIN_S):
+            # The command right after "Hey Kino" came back empty although it is
+            # clearly speech: ask the local recogniser too. Live 2026-12-13 Apple
+            # returned '' for "Can we go to movie tomorrow then?" (however the clip
+            # was trimmed or boosted) while Parakeet heard it word for word. Only
+            # here, where the user surely spoke: on room noise Parakeet invents words.
+            try:
+                second = self._fallback.transcribe(pcm, SAMPLE_RATE).strip()
+            except Exception as e:
+                second = ''
+                self.get_logger().warning(f'second opinion ({self._fallback.name}) failed: {e}')
+            self.get_logger().info(f'{provider} heard nothing; {self._fallback.name} heard {second!r}')
+            if second:
+                text, provider = second, f'{self._fallback.name} (after {provider} empty)'
+        latency_ms = int((time.monotonic() - t0) * 1000)
         self._debug_transcript_pub.publish(String(data=text if text else '(empty — filtered as noise/silence)'))
         self._publish_stt_meta(provider, fell_back, latency_ms, len(pcm), text)
         self._utt = {'text': text, 'pcm': pcm, 'provider': provider, 'latency_ms': latency_ms}
@@ -837,6 +868,12 @@ class STTNode(Node):
             # Right after a wake the user surely spoke: keep that clip, to hear
             # what was missed (live 2026-12-12: three wakes, then '' each time).
             self._log_wake('empty', keep_clip=self._wake_turn_pending)
+            if (self._acoustic and self._wake_turn_pending
+                    and speech_seconds(pcm) >= SECOND_OPINION_MIN_S):
+                # Say so, as Alexa does, instead of going quiet; keep listening.
+                self.get_logger().info('nothing understood after the wake word -- asking to repeat')
+                self._cue_pub.publish(String(data='sorry'))
+                self._awake_until = time.monotonic() + self._follow_up_s
             return
 
         low = text.lower()
