@@ -768,6 +768,13 @@ class STTNode(Node):
             # no turn. The reason rides on debug_vad so the thresholds are
             # tunable from what you actually see.
             self._debug_vad_pub.publish(String(data=f'dropped: {verdict.reason}'))
+            if self._acoustic and self._wake_turn_pending:
+                # Right after "Hey Kino" a drop is a lost command, not room noise:
+                # say so in the journal (live 2026-12-13 "stop the music" vanished
+                # twice with no trace).
+                self.get_logger().info(
+                    f'dropped after the wake word: {verdict.reason} '
+                    f'({ms} ms, {voiced_frames * FRAME_MS} ms voiced, rms {rms:.4f})')
             return
         item = (time.monotonic(), pcm)
         try:
