@@ -124,7 +124,14 @@ _SPECS: tuple[AgentSpec, ...] = (
             "remember that the keys are in the drawer", "remember that I like filter coffee",
             "when is my father's birthday", "what does amma like to drink",
             "what is the wifi password", "do you remember what I told you",
-            "what medicine does grandma take", "forget what I said about the keys"),
+            "what medicine does grandma take", "forget what I said about the keys",
+            # the user's own plans and outings: "go to the ..." that is not a drive
+            # request (live 2026-12-13 "Can I go to the movie tomorrow?" was forced to
+            # navigate). Measured on 12 unseen outings + 27 unseen drive requests.
+            "can we go to the movies tonight", "shall we go out for dinner",
+            "should I go to the gym today", "I am going to the office tomorrow",
+            "let's go to the beach this weekend", "can I go to the park later",
+            "do you think I should go to the doctor", "we are going to the temple on sunday"),
     ),
     AgentSpec(
         name="local_agent",
@@ -183,7 +190,9 @@ _SPECS: tuple[AgentSpec, ...] = (
             "back up", "go 10 centimetres ahead", "please go near it",
             "go near the red bag", "go to the backpack", "go near the umbrella",
             "approach the table", "find the bottle and go there",
-            "go near the black bag and send me a pic", "go to the person")
+            "go near the black bag and send me a pic", "go to the person",
+            # polite asks, kept apart from the user's own outings (chat above)
+            "can you go to the bedroom now", "could you go to the kitchen")
             + (("follow me", "come with me", "follow me please", "keep following me",
                 "come to me", "walk with me") if FOLLOW_ENABLED else ()),
     ),

@@ -128,3 +128,15 @@ def test_model_not_ready_works_as_before(monkeypatch):
     import langrobo_core.graph.build as b
     monkeypatch.setattr(b, "_intent_nearest", lambda t: None)
     assert _motion_backstop("chat", _state(MERGED), _spoke()) is not None
+
+
+def test_meaning_chat_also_vetoes(monkeypatch):
+    import langrobo_core.graph.build as b
+    monkeypatch.setattr(b, "_intent_nearest", lambda t: "chat")
+    assert _motion_backstop("chat", _state("Can I go to the movie tomorrow?"), _spoke("Sure.")) is None
+
+
+def test_meaning_local_agent_still_forces(monkeypatch):
+    import langrobo_core.graph.build as b
+    monkeypatch.setattr(b, "_intent_nearest", lambda t: "local_agent")
+    assert _motion_backstop("chat", _state("go to the door and check"), _spoke("Okay.")) is not None

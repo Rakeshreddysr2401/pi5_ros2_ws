@@ -278,11 +278,12 @@ def _motion_backstop(agent_name: str, state: AgentState, out: dict) -> Command |
     # The words match, but the meaning may not be a request to move: "Can we go
     # to the movie tomorrow?" (live 2026-12-13) was forced to navigate, which
     # answered "tell me the direction and distance". The intent model (trained
-    # examples, not a word list) puts outings and plans in "abstain" and every
-    # measured drive request ("go to the kitchen", "follow me", the merged
-    # 2026-10-10 transcript) in navigate. Only an "abstain" vetoes; model off or
-    # not ready -> the backstop works exactly as before.
-    if _intent_nearest(_PREFIX_TAG.sub("", query)) == "abstain":
+    # examples in registry.py, not a word list) puts the user's own plans and
+    # outings in chat/abstain and drive requests ("go to the kitchen", "follow
+    # me", the merged 2026-10-10 transcript) in navigate: measured 12/12 unseen
+    # outings vetoed, 0/27 unseen drive requests. Model off or not ready -> the
+    # backstop works exactly as before.
+    if _intent_nearest(_PREFIX_TAG.sub("", query)) in ("abstain", "chat"):
         logger.info("Movement backstop skipped: words match but the meaning is "
                     "not a robot request (query: %r)", query[:80])
         return None
