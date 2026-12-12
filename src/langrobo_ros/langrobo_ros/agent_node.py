@@ -313,6 +313,7 @@ class AgentNode(Node):
         # legs). Purely observational — nothing in the turn path depends on
         # these arriving, so a voice stack without them changes nothing.
         self.create_subscription(String, "/voice/stt_meta", self._on_stt_meta, 10)
+        self.create_subscription(Bool, "/voice/tts_speaking", self._on_tts_speaking, 10)
         self.create_subscription(String, "/voice/tts_meta", self._on_tts_meta, 10)
 
         # Vision inputs (camera frame, target result, 3D detections) are
@@ -657,6 +658,16 @@ class AgentNode(Node):
     # ── Voice-pipeline telemetry (spin thread) ────────────────────────────
 
     STT_META_MAX_AGE_S = 30.0   # older than this and it belongs to another utterance
+
+    def _on_tts_speaking(self, msg: Bool) -> None:
+        """The robot just STOPPED talking: the addressing follow-up window
+        (utils/addressing.FOLLOW_UP_S) counts from here. It was set only when a
+        reply was handed to TTS, so a long answer ate the window: live
+        2026-12-12 "send the photo to my telegram", said right after a 15 s
+        answer, arrived 22.5 s after the reply started and was refused as
+        room talk."""
+        if not msg.data:
+            self._last_spoke_ts = time.time()
 
     def _on_stt_meta(self, msg: String) -> None:
         """Cache the STT leg's cost for the voice turn that is about to arrive.
