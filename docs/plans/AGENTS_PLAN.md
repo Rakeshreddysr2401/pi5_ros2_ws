@@ -1,0 +1,57 @@
+# Brain / agents improvement plan (branch `kino_0.6.0_agents`, 2026-12-13)
+
+Voice in/out is now good (kino_0.6.0). This branch works on the part that
+**decides and answers**: intent routing, the three agents (chat, local_agent,
+navigate), tools, the LLM (Gemma 4 12B on the Mac, llama.cpp, 5 slots) and
+memory. Method = the improvement loop: measure, ONE change, keep only if the
+number gets better, commit with the evidence.
+
+## 1. Baseline: 213 real voice turns, 2026-11-29 .. 12-13
+
+Measured from the brain journal with `~/voice_lab/tools/brain_turns.py`
+(input, entry agent, LLM calls, tools, time to first spoken word, reply).
+
+| group | turns | median time to first word | finding |
+|---|---|---|---|
+| all | 213 | 3.0 s | p90 10.6 s, max 72 s (cold KV cache after restarts) |
+| plain one-call answers (time, facts, chat) | 147 | **2.2 s** | fine |
+| music (play/stop) | 19 | **8.1 s** | LLM 2.3 s + tool 3.4 s + a 2nd LLM call 2.4 s only to say "I am playing some music" |
+| web search (tavily) | 7 | **12.7 s** | 2 LLM calls + search; weather answered "I don't know your location" (3/3) |
+| "brain server is offline" | 12 | 6.7 s | Mac LLM unreachable, and **no fallback model configured** |
+| no reply at all (`None`) | 15 | - | turn ended silent (filler like "Yeah", "Pooja", or a failed retry) |
+| "not sure what you mean / repeat" | 17 | 3.2 s | mostly after short replies |
+| short "Yes / No / Yeah / Okay" | 18 | 3.0 s | often answered "I'm not sure what you're referring to" although the robot had just asked a question |
+| movement backstop wrong | 3 | 10 s | outings forced to navigate: fixed 2026-12-13 (8e95e66, c212aa4) |
+
+Other measured facts:
+- Background **photo survey** timed out 62 times on the Mac LLM (not
+  correlated with slow turns: 1 of 23 slow turns had a survey nearby).
+- Entry: chat 203, local_agent 8, navigate 2. Handover chains: 3.
+- `scripts/gemma_flow_eval.py` (first-step check per agent) baseline
+  2026-10-21: turns 30/30, hops 8/8, arrival 3/3. Not run since.
+
+## 2. What to improve, in order (each = one measured change)
+
+| # | change | technique | expected gain (to be measured) |
+|---|---|---|---|
+| A1 | **Replay eval set** from the 213 real turns: expected action/tool/answer type per turn, run offline against the Mac LLM; plus the existing gemma_flow_eval | golden-set regression (the "measure first" step) | a number for every later change |
+| A2 | **Tool result spoken directly** for action tools whose result already says what happened (music play/stop, alarms/reminders, list add) | `return_direct` / tool-as-final-answer: skip the 2nd LLM call | music 8.1 s -> ~5.7 s; alarms ~5 s -> ~3 s |
+| A3 | **Fallback LLM** when the Mac is down (laptop Qwen profile exists in llm_profiles; or a small local model) | model fallback / circuit breaker | 12 "offline" turns -> answered |
+| A4 | **Dialogue state**: the robot's last question + pending slot ("who should I send it to?") passed with a bare "Yes/No/Okay" | slot filling / dialogue state tracking | short-reply confusion 18 -> few |
+| A5 | **Household facts in context**: home city, names, routines from memory.db (weather asked 3x without a location) | user profile / long-term memory injection (small, cached prefix) | weather answered with the right city |
+| A6 | **Never silent**: a turn that ends with no text gets a short spoken fallback or a deliberate "[silent]" decision that is logged | output guard | 15 silent turns -> 0 unexplained |
+| A7 | **Prompt + KV cache audit**: prompt sizes per agent, static prefix first, dynamic (time, memory) last; warm-up after restart | prefix caching | cold first turn 30-72 s -> <5 s |
+| A8 | **Web answers**: one search call with the location and date filled in, answer from the snippets in the same call | query rewriting + grounded answer | 12.7 s -> ~8 s, fewer "I can't find" |
+| A9 | **Background jobs off the voice slots**: photo survey on its own slot with a lower priority/timeout | resource isolation | no 62 timeouts, no slot contention |
+
+Later (bigger): planner/executor for multi-step errands ("go to the kitchen
+and tell me if the light is on"), reflection/self-check before risky actions,
+streaming the first sentence while tools run.
+
+## 3. How a change is kept
+
+1. Run A1 (+ gemma_flow_eval) before: record the numbers.
+2. Make ONE change with a unit test from the real case.
+3. Re-run: keep only if the score is the same or better and latency is not
+   worse; otherwise revert and write down why.
+4. Live check with the owner, then commit with the numbers in the message.
