@@ -250,6 +250,12 @@ mover run this turn, and the user's own words match `_MOTION_REQUEST`
 call is discarded and a routing note chains to navigate. `[SYSTEM]` turns are
 excluded: they quote errands ("you were asked to go to the kitchen — NOT
 done"), and re-driving a trip that just failed is not a backstop's call.
+Since 2026-12-13 the words alone are not enough: "Can I go to the movie
+tomorrow?" matched "go to the …" and navigate asked for a direction. When
+the intent model (routing/, trained on registry.py examples) puts the
+sentence nearest `chat` or `abstain`, the backstop stands down; model off or
+not ready, it works as before. Measured on unseen sentences: 12/12 outings
+left to chat, 0/27 drive requests lost.
 Tests: `tests/test_motion_backstop.py`.
 
 ### 3.8 Navigation replies and startup readiness (2026-11-07)

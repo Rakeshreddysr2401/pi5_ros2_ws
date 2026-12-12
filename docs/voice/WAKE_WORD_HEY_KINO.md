@@ -121,3 +121,32 @@ Next data to add: the saved `*-wake-fire.wav` clips that were false wakes (hard 
 - Live check: wake -> "What time is it?" -> answer -> "Thank you so much Kino, that is all"
   -> `end phrase -- going to sleep` + chime; and wake -> question -> answer -> silence ->
   window closed after 9 s + chime.
+
+## Live fixes 2026-12-10 .. 12-13 (branch kino_0.6.0)
+
+Mic AIRHUG 21 (AI noise cancellation ON: measured best, 5/5 wakes, 0 extra, 0 % WER in a
+quiet room) and speaker boAt Stone 650 are the permanent pair (owner).
+
+- **Lead-in 0.8 s** (`wake_lead_in_s`): the ring is re-seeded from the wake history at the
+  fire, so "Hey Kino what time is it" keeps "what".
+- **Wake word while awake** = listen again (`wake-again` in the log).
+- **Name tail drop**: the first utterance after a fire with < 400 ms of speech is the end
+  of "Kino" (`WAKE_TAIL_MS`), not a command.
+- **Cue**: spoken "Yes boss" (`wake_cue_style: voice`; `chime` = a 0.15 s ding, which the
+  owner could not hear). `CueGate.continue_s` 0.25 s: a VAD blip after the name no longer
+  cancels the cue. Every cue request/play/skip is logged (`cue 'wake': playing`).
+- **Speaker keep-alive** (`speaker_keepalive_dbfs: -50`, tts_node): the Stone sleeps after
+  a few seconds of silence and fades in over ~0.5 s. Mic-measured, the 0.84 s "Yes boss"
+  came out 0.42 s after 3 s idle and 0.20 s after 12 s; with an inaudible noise floor on its
+  own stream 4/4 came out whole.
+- **Empty after a wake**: an empty Apple result with >= 0.6 s of loud audio is retried on
+  Parakeet; still empty -> "Sorry, say that again?" (cue `sorry`, `cue_sorry_text`) and the
+  robot keeps listening. Gate drops right after a wake are logged (`dropped after the wake
+  word`).
+- **Music**: paused (not ducked) from "Hey Kino" until asleep (`media_node.hold_action`);
+  a song asked for plays at once; live streams are skipped. Stop commands with fillers
+  ("stop the music please") pass (`stop_command.py`).
+- Tools: `~/voice_lab/tools/ab_score.py` (noise-cancel A/B), `~/voice_lab/tools/clipcheck.py`
+  (Apple + Parakeet on saved clips).
+- Open: "stop the music" over music was lost 3 times on 12-13 01:52 (nothing captured);
+  later the long form worked. Apple sometimes returns '' on clear speech (Parakeet covers).

@@ -52,7 +52,7 @@ the brain is the other end of it):
 | `/voice/tts_meta` | `std_msgs/String` (JSON) | `pi5_tts_node` → `agent_node` — same for each synthesised sentence. **Observational only** |
 | `/voice/audio_ready` | `std_msgs/Bool`, latched | `pi5_audio_device` → both voice nodes — true when a speaker + mic are routed. stt_node opens the mic on true and closes it on false; tts_node drops speech (keeping the EOU protocol) while false. Additive; the Jetson nodes ignore it |
 | `/voice/audio_device` | `std_msgs/String` (JSON), latched | `pi5_audio_device` → anyone — which device is routed (`kind` bt/wired, `name`, `mac`, `profile`, sink/source names) |
-| `/voice/cue` | `std_msgs/String` (`wake`) | `pi5_stt_node` → `pi5_tts_node` — the acknowledgement. Additive; the Jetson stack ignores it |
+| `/voice/cue` | `std_msgs/String` (`wake` "Yes boss", `sleep` falling notes, `heard`, `wait` "One moment", `sorry` "Sorry, say that again?") | `pi5_stt_node`/`agent_node` → `pi5_tts_node` — pre-rendered cues. Additive; the Jetson stack ignores it |
 
 `agent_node._on_user_input` needed **zero changes** — it already subscribes
 to `/voice/user_input` by name; this package is just a second publisher on

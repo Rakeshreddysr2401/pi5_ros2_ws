@@ -230,6 +230,7 @@ The Pi never goes deaf (CLAUDE.md rule 5):
 | Mac up but Speech permission missing | refuses at startup; Parakeet for the whole session (restart voice once fixed) | journal: `apple unavailable at startup (... no Speech Recognition permission ...)` |
 | Mac unreachable when the voice service starts | starts as `apple` anyway; each call falls back until the Mac is reachable | journal: `stt_provider = apple`, then per-call fallbacks |
 | Clip is silence / noise | empty transcript, no turn (same as every provider) | `debug_transcript`: `(empty — filtered ...)` |
+| Apple returns '' on clear speech right after "Hey Kino" (seen 2026-12-13: any trim, gain or LM) | with >= 0.6 s of loud audio, the same clip goes to Parakeet; still empty -> "Sorry, say that again?" and the robot keeps listening | journal: `apple heard nothing; sherpa heard '...'`, provider `sherpa (after apple empty)` |
 | Mac takes > 5 s (`TIMEOUT_S`) | that utterance falls back | `fallback_reason: ... timed out` |
 
 ## 4. Troubleshooting
