@@ -61,6 +61,7 @@ from . import relevance
 from .vad_gate import GateConfig, evaluate as gate_utterance
 from .vad_silero import SileroVad, VadUnavailable
 from .wake_cue import DEFAULT_DELAY_S, CueGate
+from .stop_command import DEFAULT_FILLERS as STOP_FILLERS, is_stop_command
 from .end_phrase import DEFAULT_END_PHRASES, is_end_phrase
 from .stt_providers import REGISTRY, ProviderUnavailable
 from .stt_providers.local_whisper import LocalWhisperProvider
@@ -72,6 +73,8 @@ TRANSCRIBE_GRACE_S = 3.0   # acoustic mode: window held while an utterance is tr
 FRAME_MS = 30
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000  # 480
 PRE_PAD_FRAMES = 10       # default lead-in (~300 ms); the lead_in_s param sets it
+ROBOT_QUESTION_S = 30.0   # an answer to the robot's question counts this long after it
+WAKE_TAIL_MS = 400        # less speech than this right after a wake fire = the name's own tail
 END_SILENCE_FRAMES = 20   # ~600ms of silence ends the utterance
 MIN_UTTERANCE_FRAMES = 10  # ~300ms — drop blips shorter than this
 # Utterances waiting to be transcribed, and how old one may get before
@@ -114,6 +117,10 @@ class STTNode(Node):
         # said, so a short lead-in cuts it: owner's 39 recorded sentences replayed
         # into this node (2026-10-10): 0.3 s 14.3 % word errors, 0.5 s 9.7 %, 0.8 s 10.1 %.
         self.declare_parameter('lead_in_s', PRE_PAD_FRAMES * FRAME_MS / 1000)
+        # Audio kept from BEFORE a wake fire: the detector fires ~0.5 s after the
+        # word ends when the command follows in one breath (live 2026-12-10,
+        # "Hey Kino, what time is it" -> 0.3 s kept -> '...is it' -> 'Play music').
+        self.declare_parameter('wake_lead_in_s', 0.8)
         # Which voice detector cuts the mic into utterances: 'silero' (neural,
         # tells voices from noise and music -- vad_silero.py) or 'webrtc' (calls
         # 30-63% of an empty room "speech" on the AM-C28, 2026-10-10). A missing
@@ -163,6 +170,7 @@ class STTNode(Node):
         # they count only at the start of the sentence. [''] = none.
         self.declare_parameter('wake_leading_aliases', [''])
         self.declare_parameter('stop_words', ['stop'])
+        self.declare_parameter('stop_fillers', list(STOP_FILLERS))
         # Acoustic mode: a sentence that is only an ending ("thanks Kino", "that's all",
         # "go to sleep") puts the robot to sleep at once; nothing goes to the brain.
         self.declare_parameter('end_phrases', list(DEFAULT_END_PHRASES))
@@ -231,6 +239,7 @@ class STTNode(Node):
         self._aliases = [a.lower() for a in self.get_parameter('wake_aliases').value]
         self._leading_aliases = [a.lower() for a in self.get_parameter('wake_leading_aliases').value if a]
         self._stop_words = [w.lower() for w in self.get_parameter('stop_words').value]
+        self._stop_fillers = [w.lower() for w in self.get_parameter('stop_fillers').value]
         self._end_phrases = [p for p in self.get_parameter('end_phrases').value if p]
         self._sleep_cue = bool(self.get_parameter('sleep_cue').value)
         self._require_wake = bool(self.get_parameter('require_wake').value)
@@ -310,6 +319,8 @@ class STTNode(Node):
         self._cue_pub = self.create_publisher(String, '/voice/cue', 10)
         self._tts_stop_pub = self.create_publisher(String, '/voice/tts_stop', 10)
         self._debug_vad_pub = self.create_publisher(String, '/voice/debug_vad', 10)
+        # True from the wake word until the robot falls asleep (media_node ducks the music).
+        self._listening_pub = self.create_publisher(Bool, '/voice/listening', 10)
         self._debug_transcript_pub = self.create_publisher(String, '/voice/debug_transcript', 10)
         # Which provider transcribed this utterance and what it cost. Published
         # JUST BEFORE /voice/user_input so agent_node can staple it onto the
@@ -327,8 +338,8 @@ class STTNode(Node):
         self.create_timer(5.0, self._check_stuck_mute)
 
         self._voiced_frames = 0
-        self._ring: collections.deque = collections.deque(
-            maxlen=max(1, round(float(self.get_parameter('lead_in_s').value) * 1000 / FRAME_MS)))
+        self._lead_frames = max(1, round(float(self.get_parameter('lead_in_s').value) * 1000 / FRAME_MS))
+        self._ring: collections.deque = collections.deque(maxlen=self._lead_frames)
         self._utterance: list[bytes] = []
         self._in_speech = False
         self._silence_run = 0
@@ -356,7 +367,9 @@ class STTNode(Node):
         self._follow_up_s = float(self.get_parameter('follow_up_window_s').value)
         self._max_follow_ups = int(self.get_parameter('max_follow_ups').value)
         self._follow_ups = 0           # unnamed turns since the last named one
+        self._answers = 0              # answers to robot questions past the limit
         self._wake_turn_pending = False  # acoustic: wake word fired, its command not heard yet
+        self._after_fire = False         # first utterance after a fire, before any cue
         # The last 2.5 s before every wake-word fire is saved (logs/wake/clips/*-wake-fire.wav):
         # false wakes cannot be fixed without hearing what fired them, and they are the
         # best hard negatives for the next model (2026-12-01: unexplained room wakes).
@@ -557,27 +570,7 @@ class STTNode(Node):
                 fired = self._wake.process(frame)
                 self._wake_peak = max(self._wake_peak, getattr(self._wake, 'last_score', 0.0))
                 if fired:
-                    self._awake = True
-                    self._awake_until = time.monotonic() + self._follow_up_s
-                    # Clear any half-captured segment, but KEEP the pre-roll
-                    # ring: _reset_capture() emptied it too, so the first
-                    # ~300ms after the wake word had no pre-pad and the start
-                    # of the very command we just woke up for was clipped
-                    # ("hey jarvis, go to the kitchen" → "to the kitchen").
-                    # The wake detector fires at the END of the wake word, so
-                    # the ring holds the run-in to the command, not the word.
-                    self._utterance = []
-                    self._in_speech = False
-                    self._silence_run = 0
-                    self._voiced_frames = 0
-                    self._follow_ups = 0
-                    self._wake_turn_pending = True     # the next sentence is THE command
-                    self._cue.on_wake(time.monotonic())
-                    score = float(getattr(self._wake, 'last_score', 0.0))
-                    self.get_logger().info(f'wake word {self._wake_label!r} detected (score {score:.2f}) — listening')
-                    self._save_wake_fire(list(self._wake_hist), score)
-                    self._wake_hist.clear()
-                    self._debug_vad_pub.publish(String(data=f'wake: {self._wake_label} — listening'))
+                    self._on_wake_fired(rewake=False)
             except Exception:
                 self.get_logger().error(f'wake detector failed\n{traceback.format_exc()}')
             # [diag] peak wake score over the last ~1s — say the wake word and watch this
@@ -586,6 +579,19 @@ class STTNode(Node):
                 self.get_logger().info(f'[diag] asleep peak_wake_score={self._wake_peak:.2f}')
                 self._wake_peak = 0.0
             return
+
+        # ── AWAKE (acoustic): the wake model keeps running. "Hey Kino" said again
+        # while awake means "listen again" (as on Alexa/Siri), not a question: live
+        # 2026-12-10 two repeats reached the brain as 'Eno' and 'Hey Kino' (6 s of
+        # empty-reply retry, then a self-introduction). Acoustic, not a text rule.
+        if self._acoustic:
+            self._wake_hist.append(frame)
+            try:
+                if self._wake.process(frame):
+                    self._on_wake_fired(rewake=True)
+                    return
+            except Exception:
+                self.get_logger().error(f'wake detector failed\n{traceback.format_exc()}')
 
         # ── LISTENING (acoustic awake) or legacy transcript_alias: VAD-segment speech ──
         voiced = self._vad.is_speech(frame, SAMPLE_RATE)
@@ -606,6 +612,7 @@ class STTNode(Node):
             elif self._acoustic and time.monotonic() > self._awake_until:
                 # follow-up window elapsed with no new speech → back to sleep
                 self._awake = False
+                self._listening_pub.publish(Bool(data=False))
                 self._cue.cancel()
                 self._wake.reset()
                 self.get_logger().info('follow-up window closed — asleep')
@@ -627,6 +634,41 @@ class STTNode(Node):
                 f'utterance hit the {self._max_utterance_frames * FRAME_MS / 1000:.0f}s cap '
                 '— cutting it here (continuous noise, or someone talking at length)')
             self._end_utterance()
+
+    def _on_wake_fired(self, rewake: bool) -> None:
+        """The wake model fired (audio thread): asleep -> awake, or awake -> listen again.
+
+        Drops the half-captured segment: when awake it holds the wake word itself
+        (it would reach the brain as 'Eno' / 'Hey Kino'). Re-seeds the pre-roll ring
+        with the last ~300 ms before the fire (not _reset_capture(), which empties
+        it: the command was clipped, "hey jarvis, go to the kitchen" -> "to the
+        kitchen").
+        """
+        self._awake = True
+        self._listening_pub.publish(Bool(data=True))
+        self._awake_until = time.monotonic() + self._follow_up_s
+        self._utterance = []
+        self._in_speech = False
+        self._silence_run = 0
+        self._voiced_frames = 0
+        self._follow_ups = 0
+        self._wake_turn_pending = True     # the next sentence is THE command
+        self._after_fire = True            # next utterance may be only the name's tail
+        self._cue.on_wake(time.monotonic())
+        score = float(getattr(self._wake, 'last_score', 0.0))
+        what = 'heard again while awake' if rewake else 'detected'
+        self.get_logger().info(f'wake word {self._wake_label!r} {what} (score {score:.2f}) — listening')
+        hist = list(self._wake_hist)
+        self._save_wake_fire(hist, score, rewake=rewake)
+        # The detector fires ~0.1-0.3 s AFTER the word ends, so a command said in
+        # one breath has already begun: seed the pre-roll with the audio just
+        # before the fire. Live 2026-12-10: "Hey Kino, what time is it" lost
+        # "what" -> "...time is it" -> 'Music'. (The ring is not fed while asleep
+        # or mid-utterance, so before this it held stale audio.)
+        n = max(1, round(float(self.get_parameter('wake_lead_in_s').value) * 1000 / FRAME_MS))
+        self._ring = collections.deque(hist[-n:], maxlen=max(n, self._lead_frames))
+        self._wake_hist.clear()
+        self._debug_vad_pub.publish(String(data=f'wake: {self._wake_label} — listening'))
 
     def _check_stuck_mute(self) -> None:
         """Unmute ourselves if the robot has been 'speaking' implausibly long.
@@ -650,6 +692,12 @@ class STTNode(Node):
     def _on_tts_speaking(self, msg: Bool):
         self._tts_speaking = bool(msg.data)
         self._speaking_since = time.monotonic() if msg.data else 0.0
+        if msg.data:
+            self._after_fire = False       # the cue played: the name's tail is long gone
+            # The long post-wake lead-in is for a command said in one breath; once
+            # the robot speaks (the cue), the normal pre-roll is enough and a long
+            # one would carry the robot's own voice into the next utterance.
+            self._ring = collections.deque(maxlen=self._lead_frames)
         if not msg.data:
             self._mute_until = time.monotonic() + self._tail_mute_s
             # Restart the follow-up window when the robot STOPS talking. Timing
@@ -673,7 +721,7 @@ class STTNode(Node):
         voiced_frames, self._voiced_frames = self._voiced_frames, 0
         self._in_speech = False
         self._silence_run = 0
-        self._ring.clear()
+        self._ring = collections.deque(maxlen=self._lead_frames)
         if self._acoustic:
             # Hold the window only while this utterance is transcribed; a real command
             # then reopens the full follow-up window (_forward). It used to reopen the
@@ -685,6 +733,16 @@ class STTNode(Node):
         pcm = np.frombuffer(b''.join(frames), dtype=np.int16).astype(np.float32) / 32768.0
         rms = float(np.sqrt(np.mean(pcm ** 2))) if pcm.size else 0.0
         verdict = gate_utterance(len(frames), rms, voiced_frames, self._gate)
+        after_fire, self._after_fire = self._after_fire, False
+        if verdict.keep and after_fire and voiced_frames * FRAME_MS < WAKE_TAIL_MS:
+            # Only the end of "Kino" after the fire (the VAD still calls it speech),
+            # plus the lead-in that holds the name: live 2026-12-10 it reached the
+            # brain as 'Yeh Kino'. A real command is longer. Acoustic, not text.
+            self._debug_vad_pub.publish(String(
+                data=f'dropped: wake word tail ({voiced_frames * FRAME_MS} ms of speech after the fire)'))
+            self.get_logger().info(
+                f'dropped the wake word tail ({voiced_frames * FRAME_MS} ms of speech after the fire)')
+            return
         if not verdict.keep:
             # Nothing leaves the machine: no cloud call, no invented transcript,
             # no turn. The reason rides on debug_vad so the thresholds are
@@ -702,25 +760,9 @@ class STTNode(Node):
             except queue.Empty:
                 pass
 
-    # Words that turn a stop word into something else entirely.
-    _STOP_NEGATIONS = ('dont', "don't", 'do not', 'never', 'without', 'not')
-
     def _is_stop_command(self, low: str) -> bool:
-        """True only for an utterance that IS a stop command.
-
-        Substring matching fired on 'don't stop' and 'stop by the shop later' —
-        a halt word must not be triggered by a sentence that merely contains it.
-        A real stop is short and made of stop words, wake aliases and filler.
-        """
-        if any(neg in low for neg in self._STOP_NEGATIONS):
-            return False
-        words = re.findall(r"[\w']+", low)
-        if not words or len(words) > 4:
-            return False
-        if not any(w in self._stop_words for w in words):
-            return False
-        filler = set(self._aliases) | {'please', 'now', 'just', 'hey', 'ok', 'okay'}
-        return all(w in self._stop_words or w in filler for w in words)
+        """True only for an utterance that IS a stop command (stop_command.py)."""
+        return is_stop_command(low, self._stop_words, self._aliases, self._stop_fillers)
 
     def _publish_stt_meta(self, provider: str, fell_back: bool, latency_ms: int,
                           samples: int, text: str) -> None:
@@ -788,7 +830,9 @@ class STTNode(Node):
         self._publish_stt_meta(provider, fell_back, latency_ms, len(pcm), text)
         self._utt = {'text': text, 'pcm': pcm, 'provider': provider, 'latency_ms': latency_ms}
         if not text:
-            self._log_wake('empty')
+            # Right after a wake the user surely spoke: keep that clip, to hear
+            # what was missed (live 2026-12-12: three wakes, then '' each time).
+            self._log_wake('empty', keep_clip=self._wake_turn_pending)
             return
 
         low = text.lower()
@@ -806,7 +850,7 @@ class STTNode(Node):
             # plus max_follow_ups more, then "Hey Kino" again. Without it, room talk
             # kept the window open forever (owner test 2026-12-01: "Rakesh", "Chhoto",
             # "Can you go to movie tomorrow?" all went to the brain). A sentence with
-            # the name restarts the count (the wake model is not running while awake).
+            # the name restarts the count (the wake model also runs while awake: _on_wake_fired).
             if is_end_phrase(text, self._aliases, self._end_phrases):
                 self.get_logger().info(f'end phrase -- going to sleep: {text!r}')
                 self._log_wake('end-phrase')
@@ -816,7 +860,17 @@ class STTNode(Node):
             if self._wake_turn_pending or named:
                 self._wake_turn_pending = False
                 self._follow_ups = 0
+                self._answers = 0
                 self._log_wake('acoustic', alias=True, sent=text)
+            elif (self._follow_ups >= self._max_follow_ups and self._robot_asked()
+                  and self._answers < self._max_follow_ups):
+                # The robot just ASKED something ("Who should I send it to?"): the
+                # reply is an answer, not room talk. Live 2026-12-12 the owner's
+                # answer hit the limit and was dropped. One pass per question,
+                # capped, so a habitual "anything else?" cannot chain room talk.
+                self._answers += 1
+                self._robot_last_at = 0.0
+                self._log_wake('acoustic-answer', sent=text)
             elif self._follow_ups >= self._max_follow_ups:
                 self.get_logger().info(
                     f'follow-up limit ({self._max_follow_ups}) -- say "Hey Kino" again: {text!r}')
@@ -912,15 +966,16 @@ class STTNode(Node):
         self.get_logger().info(f'not addressed to me — ignored: {text!r}')
         self._log_wake('ignored')
 
-    def _save_wake_fire(self, frames, score: float) -> None:
+    def _save_wake_fire(self, frames, score: float, rewake: bool = False) -> None:
         """Wake-log line + clip of the audio that fired the wake word (off the audio thread)."""
+        decision = 'wake-again' if rewake else 'wake-fire'
         if not frames:
             return
         pcm = np.frombuffer(b''.join(frames), dtype=np.int16).astype(np.float32) / 32768.0
 
         def write():
             try:
-                self._wake_log.record('', 'wake-fire', pcm=pcm, sample_rate=SAMPLE_RATE,
+                self._wake_log.record('', decision, pcm=pcm, sample_rate=SAMPLE_RATE,
                                       alias=True, score=round(score, 3))
             except Exception:
                 self.get_logger().warning(f'could not save the wake-fire clip\n{traceback.format_exc()}')
@@ -981,6 +1036,11 @@ class STTNode(Node):
             self._robot_words = ''
         else:
             self._robot_words += ' ' + msg.data
+
+    def _robot_asked(self) -> bool:
+        """The robot's last reply ended in a question, and recently."""
+        return (self._robot_last.rstrip().endswith('?')
+                and time.monotonic() - self._robot_last_at < ROBOT_QUESTION_S)
 
     def _forward(self, text: str) -> None:
         """Send a turn to the brain and hold the follow-up window open."""

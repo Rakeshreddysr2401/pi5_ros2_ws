@@ -77,3 +77,12 @@ def test_a_broken_directory_disables_it_without_raising(tmp_path):
     log = WakeLog(str(blocker / "wake"), ALIASES)
     log.record("kino", "wake", pcm=np.zeros(10, dtype=np.float32), alias=True)
     assert not log.enabled
+
+
+def test_keep_clip_saves_an_empty_transcript(tmp_path):
+    """An empty transcript right after a wake: keep it to hear what was missed."""
+    import numpy as np
+    log = WakeLog(str(tmp_path), ['kino'])
+    log.record('', 'empty', pcm=np.zeros(1600, np.float32), keep_clip=True)
+    log.record('', 'empty', pcm=np.zeros(1600, np.float32))
+    assert len(list((tmp_path / 'clips').glob('*.wav'))) == 1

@@ -58,6 +58,10 @@ LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 STOP_WORD_MARKER = '[stop]'          # stt_node's stop word; anything else on tts_stop is not ours
 SEARCH_RESULTS = 5                   # "play X" queues this many matches; "next" walks them
 DUCK_FRACTION = 0.25                 # music level while the robot talks / a turn runs
+# While it LISTENS the mic must hear the user over the song: at 0.25, 3 of 5
+# commands said during music came back from STT empty (live 2026-12-12).
+LISTEN_DUCK_FRACTION = 0.10
+LISTEN_DUCK_MAX_S = 30.0             # a lost "asleep" message can't keep the music down for good
 TURN_DUCK_S = 20.0                   # a turn with no reply yet keeps the music down this long
 DEFAULT_LEVEL = 60                   # music level (0-100) until the owner changes it
 YTDL_OPTS = {'quiet': True, 'no_warnings': True, 'noplaylist': True,
@@ -69,6 +73,40 @@ def level_after(current: int, set_to=None, change=None) -> int:
     if set_to is not None:
         return max(0, min(100, int(set_to)))
     return max(0, min(100, int(current) + int(change or 0)))
+
+
+def playable_entry(entry) -> bool:
+    """A search result the player can actually play (pure). Live streams are not:
+    GStreamer fails on them ~0.6 s in and the next match plays, AFTER the robot
+    already said "playing Top Hits 2026 ..." (live 2026-12-12, every "play some
+    music": the top result for vague queries is a 24/7 live mix)."""
+    return bool(entry and entry.get('url')
+                and entry.get('live_status') not in ('is_live', 'is_upcoming'))
+
+
+def hold_action(listening: bool, held: bool, user_paused: bool, playing: bool):
+    """Pause the song while the robot listens, play on after (pure).
+
+    The owner keeps the AIRHUG mic + boAt Stone speaker for good (2026-12-12):
+    with the speaker next to the mic and no echo cancellation, even a 10% duck
+    lost 5 of 6 commands said over music. Returns 'pause', 'resume', 'release'
+    (forget the hold without playing: the user paused, or nothing is loaded) or None.
+    """
+    if listening and playing and not held and not user_paused:
+        return 'pause'
+    if held and (not listening or user_paused or not playing):
+        return 'resume' if (playing and not user_paused) else 'release'
+    return None
+
+
+def duck_factor(speaking: bool, turn_running: bool, listening: bool) -> float:
+    """Music level multiplier (pure). Down while the robot talks, while a turn
+    runs, and from the wake word on (listening): ducking only once the command
+    was understood was too late -- live 2026-12-10 every "stop the music" said
+    over the song came back from STT empty, while "Hey Kino" itself was heard."""
+    if listening:
+        return LISTEN_DUCK_FRACTION
+    return DUCK_FRACTION if (speaking or turn_running) else 1.0
 
 
 def clean_title(title: str) -> str:
@@ -88,6 +126,7 @@ class MediaNode(Node):
         self.create_subscription(Bool, '/voice/tts_speaking', self._on_speaking, 10)
         self.create_subscription(String, '/voice/tts_stop', self._on_tts_stop, 10)
         self.create_subscription(String, '/voice/user_input', self._on_user_input, 10)
+        self.create_subscription(Bool, '/voice/listening', self._on_listening, 10)
 
         self._lock = threading.RLock()
         self._player = None
@@ -95,10 +134,13 @@ class MediaNode(Node):
         self._title = ''
         self._query = ''
         self._paused = False
+        self._held = False                    # paused by us while the robot listens
         self._error = ''
         self._level = DEFAULT_LEVEL
         self._speaking = False
         self._turn_until = 0.0
+        self._listening = False               # stt_node: woken by "Hey Kino", not asleep yet
+        self._listening_since = 0.0
         self._last: dict = {}
 
         if Gst is None:
@@ -158,7 +200,7 @@ class MediaNode(Node):
                 return True, f'paused {self._title}'
             if op == 'resume':
                 self._player.set_state(Gst.State.PLAYING)
-                self._paused = False
+                self._paused, self._held = False, False
                 return True, f'playing {self._title} again'
         if op == 'next':
             return self._play_next()
@@ -174,7 +216,7 @@ class MediaNode(Node):
                 found = y.extract_info(f'ytsearch{SEARCH_RESULTS}:{query}', download=False)
         except Exception as e:
             return False, f'I could not search for {query!r} ({type(e).__name__}) -- is the internet up?'
-        entries = [e for e in (found or {}).get('entries') or [] if e and e.get('url')]
+        entries = [e for e in (found or {}).get('entries') or [] if playable_entry(e)]
         if not entries:
             return False, f'I found nothing for {query!r}'
         with self._lock:
@@ -196,7 +238,7 @@ class MediaNode(Node):
             except Exception as e:
                 self.get_logger().warning(f"skipping {entry.get('title')!r}: {type(e).__name__}")
                 continue                              # region-blocked, removed: try the next match
-            if not url:
+            if not url or info.get('is_live'):
                 continue
             with self._lock:
                 self._start(url, clean_title(info.get('title') or entry.get('title')))
@@ -210,19 +252,23 @@ class MediaNode(Node):
         p.set_property('uri', url)
         p.set_property('video-sink', Gst.ElementFactory.make('fakesink', None))
         self._player, self._title, self._paused, self._error = p, title, False, ''
+        # Started on request ("play X"): play it now, not when this conversation
+        # ends; the next "Hey Kino" pauses it again.
+        self._listening, self._held = False, False
         self._apply_volume()
         p.set_state(Gst.State.PLAYING)
 
     def _stop(self) -> None:
         if self._player is not None:
             self._player.set_state(Gst.State.NULL)
-        self._player, self._title, self._paused = None, '', False
+        self._player, self._title, self._paused, self._held = None, '', False, False
 
     def _apply_volume(self) -> None:
         if self._player is None:
             return
-        ducked = self._speaking or time.monotonic() < self._turn_until
-        level = self._level / 100.0 * (DUCK_FRACTION if ducked else 1.0)
+        now = time.monotonic()
+        listening = self._listening and now - self._listening_since < LISTEN_DUCK_MAX_S
+        level = self._level / 100.0 * duck_factor(self._speaking, now < self._turn_until, listening)
         self._player.set_property('volume', level)
 
     def _poll(self) -> None:
@@ -231,6 +277,7 @@ class MediaNode(Node):
             p = self._player
             if p is None:
                 return
+            self._sync_hold()                  # resumes after a lost "asleep" too
             self._apply_volume()
             msg = p.get_bus().pop_filtered(Gst.MessageType.EOS | Gst.MessageType.ERROR)
         if msg is None:
@@ -256,6 +303,28 @@ class MediaNode(Node):
             if not self._speaking:
                 self._turn_until = 0.0              # the reply is over: come back up
             self._apply_volume()
+
+    def _on_listening(self, msg: Bool) -> None:
+        with self._lock:
+            self._listening = bool(msg.data)
+            if self._listening:
+                self._listening_since = time.monotonic()   # each "Hey Kino" restarts it
+            self._sync_hold()
+            self._apply_volume()
+
+    def _sync_hold(self) -> None:
+        """Under self._lock: pause/resume the song for listening (hold_action)."""
+        listening = (self._listening
+                     and time.monotonic() - self._listening_since < LISTEN_DUCK_MAX_S)
+        act = hold_action(listening, self._held, self._paused, self._player is not None)
+        if act == 'pause':
+            self._player.set_state(Gst.State.PAUSED)
+            self._held = True
+        elif act == 'resume':
+            self._player.set_state(Gst.State.PLAYING)
+            self._held = False
+        elif act == 'release':
+            self._held = False
 
     def _on_user_input(self, _msg: String) -> None:
         with self._lock:

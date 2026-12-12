@@ -52,6 +52,20 @@ def heard_chime(sr: int = 24000) -> np.ndarray:
     return np.concatenate(out).astype(np.float32)
 
 
+def wake_chime(sr: int = 24000) -> np.ndarray:
+    """One bright "ding" (G6 + a soft octave), ~0.15 s: "I'm listening".
+
+    Replaces the spoken "Yes boss" when wake_cue_style is chime (owner, 2026-12-12):
+    the mic is muted while a cue plays, and the spoken cue (~0.8 s + Bluetooth
+    delay) swallowed a request said straight after "Hey Kino".
+    """
+    dur = 0.15
+    t = np.arange(int(sr * dur)) / sr
+    env = np.minimum(t / 0.004, 1.0) * np.exp(-t / 0.05)
+    tone = np.sin(2 * np.pi * 1568.0 * t) + 0.3 * np.sin(2 * np.pi * 3136.0 * t)
+    return (0.22 * tone * env).astype(np.float32)
+
+
 def sleep_chime(sr: int = 24000) -> np.ndarray:
     """Two soft FALLING notes (A6 -> E6), ~0.25 s, quieter than heard_chime.
 
@@ -122,6 +136,8 @@ class TTSNode(Node):
         # a dead robot. Same render-once rule as the wake cue.
         self.declare_parameter('cue_wait_text', 'One moment')
         self.declare_parameter('cue_enabled', True)
+        # chime: a short ding after "Hey Kino" (mic muted ~0.15 s); voice: say cue_text.
+        self.declare_parameter('wake_cue_style', 'voice')
         # The cue is usually spoken by the provider above, but that one may
         # TRANSLATE (sarvam_translate). To say a fixed Telugu phrase exactly
         # as written, render it with a plain TTS provider and its own
@@ -240,6 +256,9 @@ class TTSNode(Node):
         # tell whether it processed or not"). Made here, no provider needed.
         self._cues['heard'] = (heard_chime(24000), 24000)
         self._cues['sleep'] = (sleep_chime(24000), 24000)   # robot stopped listening
+        self._wake_chime = str(self.get_parameter('wake_cue_style').value).strip() == 'chime'
+        if self._wake_chime:
+            self._cues['wake'] = (wake_chime(24000), 24000)
         self._cue_lock = threading.Lock()
         if bool(self.get_parameter('cue_enabled').value):
             threading.Thread(target=self._render_cues, daemon=True).start()
@@ -293,7 +312,7 @@ class TTSNode(Node):
 
         for key, param in (('wake', 'cue_text'), ('wait', 'cue_wait_text')):
             text = (self.get_parameter(param).value or '').strip()
-            if not text:
+            if not text or (key == 'wake' and self._wake_chime):
                 continue
             used = provider.name
             try:

@@ -26,3 +26,10 @@ def test_all_silence_and_empty_are_returned_unchanged():
     z = np.zeros(SR, np.float32)
     assert len(trim_silence(z, SR)) == SR
     assert len(trim_silence(np.zeros(0, np.float32), SR)) == 0
+
+
+def test_the_wake_chime_is_short_and_not_clipped():
+    from pi5_voice_pkg.tts_node import wake_chime
+    c = wake_chime(24000)
+    assert len(c) / 24000 <= 0.2          # the mic is muted while it plays
+    assert 0.1 < abs(c).max() < 1.0

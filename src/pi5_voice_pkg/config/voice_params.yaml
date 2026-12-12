@@ -62,6 +62,9 @@ pi5_tts_node:
     # call per wake, same voice as its replies). Set cue_enabled: false for
     # silence; stt_node's wake_cue_delay_s decides WHEN it is appropriate.
     cue_enabled: true
+    # Owner 2026-12-12: a short ding instead of the spoken cue (mic muted far less
+    # long, so "Hey Kino" + an instant request is heard). voice = say cue_text.
+    wake_cue_style: chime
     # Spoken exactly as written: cue_provider is a plain TTS (no translation
     # step), cue_language is the language of the text below. Leave both empty
     # to use tts_provider — but note sarvam_translate would TRANSLATE this,
@@ -156,6 +159,9 @@ pi5_stt_node:
     wake_cue_delay_s: 0.4
     # Any of these ALONE (no name needed) halts speech AND the wheels (agent_node._on_tts_stop).
     stop_words: ["stop", "halt", "freeze", "quiet", "silence"]
+    # Other words a stop may contain (stop_command.py): "Kino, stop the music".
+    stop_fillers: ["please", "now", "just", "hey", "ok", "okay", "the", "music",
+                   "song", "it", "that", "this", "playing", "talking", "everything", "all"]
     # Owner 2026-12-02: a soft falling chime when the robot stops listening, and
     # "thanks Kino" / "that's all" / "bye" / "go to sleep" end the conversation at once
     # (the list lives in end_phrase.py; set end_phrases here to change it).

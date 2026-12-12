@@ -97,8 +97,9 @@ class WakeLog:
         return bool(self._dir)
 
     def record(self, text: str, decision: str, *, pcm=None, sample_rate: int = 16000,
-               alias: bool = False, provider: str = '', latency_ms: int = 0, **extra) -> None:
-        """Append one line; keep the clip of a wake or a near-miss."""
+               alias: bool = False, provider: str = '', latency_ms: int = 0,
+               keep_clip: bool = False, **extra) -> None:
+        """Append one line; keep the clip of a wake or a near-miss (or keep_clip)."""
         if not self._dir:
             return
         try:
@@ -116,7 +117,7 @@ class WakeLog:
                 'audio_s': round(len(pcm) / sample_rate, 2) if pcm is not None else None,
             }
             entry.update(extra)
-            if pcm is not None and self._keep_clips and (alias or near):
+            if pcm is not None and self._keep_clips and (alias or near or keep_clip):
                 entry['clip'] = self._save_clip(pcm, sample_rate, now, decision)
             day = time.strftime('%Y-%m-%d', time.localtime(now))
             with open(os.path.join(self._dir, f'wake-{day}.jsonl'), 'a', encoding='utf-8') as f:
