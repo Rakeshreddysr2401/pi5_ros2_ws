@@ -30,6 +30,31 @@ Other measured facts:
 - `scripts/gemma_flow_eval.py` (first-step check per agent) baseline
   2026-10-21: turns 30/30, hops 8/8, arrival 3/3. Not run since.
 
+### Test set baseline (A1, `scripts/agents_eval.py`, 2026-12-13 02:40)
+
+40 cases from the real turns above, each with what the robot SHOULD do;
+the real prompts and tool schemas go to the Mac LLM (slot 4), entry agent
+picked by the live intent router, NO tool executed (canned tool results for
+the second call). Thinking loops are cut and retried as the live guard does.
+Results saved in `~/voice_lab/agents_eval/<time>.json`.
+
+| group | pass | median time to final answer (LLM only) |
+|---|---|---|
+| answer | 10/10 | 1.4 s |
+| music | 5/5 | 3.9 s (+ ~3.4 s live tool time = the 8.1 s above) |
+| alarm | 3/3 | 4.1 s |
+| web | 2/3 | 5.6 s |
+| weather | 0/1 | searched "current weather in my location" (no home city) |
+| facts | 0/1 | "where am I staying" -> memory has nothing |
+| vision / move / telegram | 3/3, 2/2, 1/1 | 3.7 s / 2.3 s / 5.5 s |
+| noise (not addressed) | 3/4 | "Everyone" -> "I am KINO, built by Rakesh..." |
+| context (short replies) | 7/8 | "Yes" to "Would you like me to play something?" -> asked again |
+| **total** | **36/40** | **3.6 s** (first step 2.3 s) |
+
+Thinking loops: 4 of ~50 calls (cut + retried, ~3 s lost each). An earlier
+run of the same set scored 37/40 ("Everyone" went silent): expect +-1 case
+of noise between runs at temperature 0.
+
 ## 2. What to improve, in order (each = one measured change)
 
 | # | change | technique | expected gain (to be measured) |
