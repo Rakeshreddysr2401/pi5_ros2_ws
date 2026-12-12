@@ -57,7 +57,28 @@ def _today_line() -> str:
     today = datetime.now().strftime("%A %B %d, %Y").replace(" 0", " ")
     return (f"\n== TODAY ==\nToday's date: {today}."
             " The time now is stamped on the user's message as [Time now: ...] -- use it;"
-            " call get_current_time only when a message has no stamp.\n")
+            " call get_current_time only when a message has no stamp, or for a time later"
+            " or earlier ('after five minutes', 'in two hours') with minutes_from_now.\n")
+
+
+def _household_line() -> str:
+    """Core memory (services/memory.core_facts), on every chat turn."""
+    try:
+        from .services import memory as store
+        facts = store.core_facts()
+    except Exception:
+        facts = []
+    if facts:
+        body = "\n".join(f"- {f}" for f in facts)
+        return ("\n== HOUSEHOLD (from memory, always true) ==\n" + body +
+                "\nUse the home city in weather and other local searches.\n")
+    return ("\n== HOUSEHOLD ==\nThe home city is not known yet. For weather or anything local,"
+            " do not search yet: ask which city they live in. When they say it, call"
+            " memory('remember', 'The household lives in <city>.', always=True), then answer.\n")
+
+
+def _chat_context() -> str:
+    return _today_line() + _household_line()
 
 
 # ── The spec ─────────────────────────────────────────────────────────────────
@@ -108,7 +129,7 @@ _SPECS: tuple[AgentSpec, ...] = (
         tools=CHAT_TOOLS,
         slot=0,
         sticky=True,
-        context=_today_line,
+        context=_chat_context,
         intent_examples=(
             "set a timer for 10 minutes", "remind me to call amma at six",
             "add milk to the shopping list", "play a song", "stop the music",

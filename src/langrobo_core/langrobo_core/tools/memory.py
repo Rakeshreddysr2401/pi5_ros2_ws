@@ -27,14 +27,17 @@ def _when(ts: float) -> str:
 
 
 @tool
-def memory(action: Literal["remember", "recall", "forget"], text: str,
+def memory(action: Literal["remember", "recall", "forget"], text: str, always: bool = False,
            state: Annotated[dict, InjectedState] = None) -> str:
     """Long-term memory of what people TELL you, kept across reboots. remember:
     store one fact as a full sentence with names ("Amma takes her BP pills at
     9 pm"). recall: search it ("what does Amma drink?") before saying you don't
     know something personal. forget: delete a fact that is wrong or changed
     (then remember the new one). Not for where a thing in front of the robot is
-    ("remember the blue bottle"): handover to navigate, which measures and saves it."""
+    ("remember the blue bottle"): handover to navigate, which measures and saves it.
+    always=True with remember: one of the few facts needed in EVERY conversation --
+    the city the household lives in, people's names and relations, their language;
+    those are then shown to you on every turn under HOUSEHOLD."""
     state = state or {}
     role = state.get("sender_role") or permissions.VOICE_ROLE
     if not permissions.has_capability(role, permissions.CAP_MEMORY):
@@ -47,7 +50,7 @@ def memory(action: Literal["remember", "recall", "forget"], text: str,
     if action in ("remember", "forget") and addressing.not_addressed(state):
         return addressing.refusal("remembered" if action == "remember" else "forgotten")
     if action == "remember":
-        how, fact = store.remember(text, who=state.get("sender_name"))
+        how, fact = store.remember(text, who=state.get("sender_name"), core=bool(always))
         return f"Remembered: {fact}" if how == "added" else f"Already knew that: {fact}"
     if action == "forget":
         gone = store.forget(text)

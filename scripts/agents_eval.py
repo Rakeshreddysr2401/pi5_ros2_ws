@@ -40,6 +40,13 @@ os.environ["LANGSMITH_TRACING"] = "false"
 from dotenv import load_dotenv                         # noqa: E402
 load_dotenv(ROOT / ".env")
 
+# The eval's own memory, never the robot's (~/.langrobo): "home" knows the
+# household (core facts), "new" is a robot that knows nothing yet.
+import tempfile                                        # noqa: E402
+_STATES = {name: tempfile.mkdtemp(prefix=f"agents_eval_{name}_") for name in ("home", "new")}
+os.environ["LANGROBO_STATE_DIR"] = _STATES["home"]
+HOME_FACTS = ["The household lives in Hyderabad, Telangana.", "The owner is Rakesh."]
+
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage  # noqa: E402
 from langchain_openai import ChatOpenAI                # noqa: E402
 
@@ -133,8 +140,17 @@ def _reminder_result(a):
     return f"Set: {kind}, at {a.get('at') or '6:00 AM'}."
 
 
+def _time_result(a):
+    from datetime import datetime, timedelta
+    from langrobo_core.utils.clock_stamp import spoken_time
+    m = float(a.get("minutes_from_now") or 0)
+    t = datetime(2026, 12, 13, 16, 30) + timedelta(minutes=m)      # T says 4:30 PM
+    return f"In {m:g} minutes it will be {t.strftime('%A, %B %d, %Y at %I:%M %p')} (say: {spoken_time(t)})."
+
+
 # a value, or a function of the call's args (what the real tool would return)
 TOOL_RESULTS = {
+    "get_current_time": _time_result,
     "music": _music_result,
     "set_reminder": _reminder_result,
     "tavily_search": "Hyderabad weather today: overcast, 24 C, light breeze, no rain expected.",
@@ -165,14 +181,20 @@ def music_playing():
 
 def cases():
     c = []
-    add = lambda tags, text, check, hist=None, entry=None: c.append((tags, text, check, hist or [], entry))
+    add = lambda tags, text, check, hist=None, entry=None, state="home": c.append(
+        (tags, text, check, hist or [], entry, state))
 
     # plain answers (147 live turns, median 2.2 s)
     add("answer", "Kino, what is three plus three?", says("six"))
     add("answer", "what is the capital of Telangana", says("hyderabad"))
     add("answer", "what is the capital of Ahmedabad", says("gujarat", "gandhinagar", "city"))
     add("answer", "What time is it?", says("half past four", "4:30", "four thirty"))
-    add("answer", "What's the time after five minutes?", says("twenty-five to five", "4:35", "four thirty-five", "thirty-five"))
+    def at(mins, *spoken):
+        return either(call("get_current_time", minutes_from_now=lambda m: m is not None and abs(float(m) - mins) < 0.01),
+                      says(*spoken))
+    add("answer time", "What's the time after five minutes?", at(5, "twenty-five to five", "4:35", "four thirty-five"))
+    add("answer time", "What time is it in 20 minutes?", at(20, "ten to five", "4:50", "four fifty"))
+    add("answer time", "What will the time be in two hours?", at(120, "half past six", "6:30", "six thirty"))
     add("answer", "what is your name", says("kino"))
     add("answer", "Hey Kino", says(max_chars=120))
     add("answer", "What are you can do?", says(max_chars=300))
@@ -200,6 +222,11 @@ def cases():
 
     # household knowledge (A5)
     add("facts", "Do you know where I am staying currently?", says("hyderabad"))
+    # a robot that knows nothing yet asks for the city instead of guessing
+    add("facts weather", "What is the weather today?",
+        either(says("city", "where", "which", "location"), call("tavily_search", query=lambda q: "hyderabad" in (q or "").lower())),
+        state="new")
+    add("facts", "I live in Hyderabad", call("memory", action="remember", always=True), state="new")
 
     # vision and moving (routing)
     add("vision", "Can you describe what is happening in the room?", either(call("look"), lambda r: first_step(r)[0] == "handover:local_agent"))
@@ -249,6 +276,10 @@ def main():
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
 
+    from langrobo_core.services import memory as store
+    for f in HOME_FACTS:
+        os.environ["LANGROBO_STATE_DIR"] = _STATES["home"]
+        store.remember(f, core=True)
     from langrobo_core import routing
     from langrobo_core.services import embedder
     from langrobo_core.routing.intent import IntentRouter, entry_for
@@ -299,17 +330,18 @@ def main():
     rows = []
     sel = [x for x in cases() if not args.only or args.only in x[0].split()]
     last_agent = None
-    for tags, text, check, hist, entry in sel:
+    for tags, text, check, hist, entry, state in sel:
+        os.environ["LANGROBO_STATE_DIR"] = _STATES[state]
         if entry is None:
             pick = router.classify(text) if router and not hist else None
             entry, _ = entry_for(pick, "chat")
-        if entry != last_agent:
+        if (entry, state) != last_agent:
             # The eval shares ONE slot between agents; live each agent has its own
             # warm slot. Re-warm on a switch so a 20-30 s prompt re-read is never
             # counted as the case's latency.
             stats["cold_switches"] += 1
             ask(entry, [HumanMessage(T + "hello")])
-            last_agent = entry
+            last_agent = (entry, state)
         msgs = hist + [HumanMessage(T + text)]
         resp, t1 = ask(entry, msgs)
         got, detail = first_step(resp)

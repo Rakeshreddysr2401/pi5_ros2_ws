@@ -2,7 +2,9 @@
 
 import math
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from ..utils.clock_stamp import spoken_time
 
 from langchain_core.tools import tool
 
@@ -17,11 +19,22 @@ from . import _bridge
 # docstring is prompt text, shipped to the model on every single turn, so it
 # gets the instruction and nothing else.
 @tool
-def get_current_time() -> str:
-    """Get the current date and time. Only needed when the user's message has
-    no [Time now: ...] stamp — every user turn normally carries one."""
-    now = datetime.now()
-    return now.strftime("%A, %B %d, %Y at %I:%M %p").replace(" 0", " ")
+def get_current_time(minutes_from_now: float = 0) -> str:
+    """The date and time. The time NOW is already stamped on the user's message
+    ([Time now: ...]): call this only without a stamp, OR for a time in the
+    future/past ("what time will it be in 20 minutes / after five minutes / in two
+    hours?") with
+    minutes_from_now=20 / 120 (negative = ago). Never add up clock times yourself."""
+    now = datetime.now() + timedelta(minutes=float(minutes_from_now or 0))
+    when = now.strftime("%A, %B %d, %Y at %I:%M %p").replace(" 0", " ")
+    if minutes_from_now:
+        # live 2026-12-13: asked "the time after five minutes" at 4:30, Gemma
+        # answered "half past four"; 1 in 3 such sums came out wrong.
+        m = float(minutes_from_now)
+        if m < 0:
+            return f"{-m:g} minutes ago it was {when} (say: {spoken_time(now)})."
+        return f"In {m:g} minutes it will be {when} (say: {spoken_time(now)})."
+    return when
 
 
 # Reports only what this machine can actually observe. There is no battery

@@ -57,6 +57,9 @@ def _db() -> sqlite3.Connection:
         id INTEGER PRIMARY KEY, text TEXT NOT NULL, norm TEXT NOT NULL,
         who TEXT, created REAL NOT NULL, updated REAL NOT NULL, vec BLOB)""")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS facts_norm ON facts(norm)")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(facts)")}
+    if "core" not in cols:          # 2026-12-13: always-in-context facts (core_facts)
+        con.execute("ALTER TABLE facts ADD COLUMN core INTEGER NOT NULL DEFAULT 0")
     return con
 
 
@@ -77,8 +80,10 @@ def _vec(text: str):
     return v / n if n else None
 
 
-def remember(text: str, who: str | None = None, now: float | None = None) -> tuple[str, str]:
-    """("added" | "refreshed", the fact as stored)."""
+def remember(text: str, who: str | None = None, now: float | None = None,
+             core: bool = False) -> tuple[str, str]:
+    """("added" | "refreshed", the fact as stored). core=True: shown to the
+    agents on every turn (core_facts), never only on a recall."""
     text = re.sub(r"\s+", " ", (text or "").strip())
     norm = _norm(text)
     if not norm:
@@ -88,17 +93,41 @@ def remember(text: str, who: str | None = None, now: float | None = None) -> tup
     with _lock, _db() as con:
         row = con.execute("SELECT id FROM facts WHERE norm=?", (norm,)).fetchone()
         if row:
-            con.execute("UPDATE facts SET updated=?, who=COALESCE(?, who) WHERE id=?",
-                        (now, who, row[0]))
+            con.execute("UPDATE facts SET updated=?, who=COALESCE(?, who), core=MAX(core, ?) "
+                        "WHERE id=?", (now, who, int(core), row[0]))
             return "refreshed", text
-        con.execute("INSERT INTO facts(text, norm, who, created, updated, vec) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (text, norm, who, now, now, v.tobytes() if v is not None else None))
+        con.execute("INSERT INTO facts(text, norm, who, created, updated, vec, core) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (text, norm, who, now, now, v.tobytes() if v is not None else None, int(core)))
         n = con.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
         if n > MAX_FACTS:                       # oldest-touched goes first
             con.execute("DELETE FROM facts WHERE id IN (SELECT id FROM facts "
                         "ORDER BY updated LIMIT ?)", (n - MAX_FACTS,))
     return "added", text
+
+
+# Core memory: the few facts every turn needs (home city, names, language),
+# always in the prompt -- a recall only happens when the model thinks to ask,
+# and live it searched "current weather in my location" (2026-12-13).
+MAX_CORE = 12
+MAX_CORE_CHARS = 600
+
+
+def core_facts() -> list[str]:
+    """The core facts, newest first, capped so the prompt stays small."""
+    try:
+        with _lock, _db() as con:
+            rows = con.execute("SELECT text FROM facts WHERE core=1 ORDER BY updated DESC "
+                               "LIMIT ?", (MAX_CORE,)).fetchall()
+    except sqlite3.Error:
+        return []
+    out, used = [], 0
+    for (t,) in rows:
+        if used + len(t) > MAX_CORE_CHARS:
+            break
+        out.append(t)
+        used += len(t)
+    return out
 
 
 def _scored(query: str) -> tuple[list[tuple[float, dict]], bool]:
