@@ -73,6 +73,26 @@ Later (bigger): planner/executor for multi-step errands ("go to the kitchen
 and tell me if the light is on"), reflection/self-check before risky actions,
 streaming the first sentence while tools run.
 
+### A2 result (2026-12-13): tool result spoken directly -- KEPT
+
+`utils/direct_reply.py` + `graph/build.py` (`direct_reply` node): music
+play/stop/pause/resume/next and a set alarm/timer/reminder end the turn with
+a sentence made from the tool result ("Playing Top Hits 2026." / "Okay, alarm
+set at 6:00 AM tomorrow."), no second LLM call. Back to the LLM when: a
+failure or refusal, two calls in one step, a second tool step, a [SYSTEM]
+turn, or two requests in one sentence ("... and ..."). The sentence is the
+turn's AIMessage, so history = what was heard.
+
+| test set | before | after |
+|---|---|---|
+| total pass | 36/40 | 36/40 (same 4 failures) |
+| music, median time to final answer | 3.9 s | **2.1 s** |
+| alarm | 4.1 s | **2.1 s** |
+| all cases | 3.6 s | **2.5 s** |
+
+Live expectation: music 8.1 s -> ~5.7 s (the tool's ~3.4 s stays). To be
+confirmed on the robot.
+
 ## 3. How a change is kept
 
 1. Run A1 (+ gemma_flow_eval) before: record the numbers.

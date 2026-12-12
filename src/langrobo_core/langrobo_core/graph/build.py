@@ -36,6 +36,7 @@ from .handover_resolver import handle_handover, last_user_query
 from ..utils import pose_stamp
 from ..utils.history import is_camera_frame
 from ..utils.speech_stream import is_silent
+from ..utils.direct_reply import DIRECT_TOOLS, direct_reply, single_request
 
 logger = logging.getLogger(__name__)
 
@@ -417,13 +418,50 @@ def _route_after_agent(state: AgentState) -> str:
 
 
 def _route_after_tools(state: AgentState, agent_name: str) -> str:
-    """After tool execution: go to handle_handover if a handover tool ran, else loop back."""
+    """After tool execution: handle_handover if a handover tool ran; direct_reply
+    if the tool's result can be spoken as it is; else back to the agent."""
     for msg in reversed(state["messages"]):
         if isinstance(msg, ToolMessage) and msg.name == "handover":
             return "handle_handover"
         if isinstance(msg, AIMessage):
             break
+    if _direct_sentence(state):
+        return "direct_reply"
     return agent_name
+
+
+def _direct_sentence(state: AgentState) -> str | None:
+    """The sentence to speak instead of a second LLM call (utils/direct_reply.py),
+    or None. Only when ALL hold: the agent's step made exactly one call, to a
+    direct tool; it is the first tool step of this turn; the turn is the user's
+    (not [SYSTEM]); the user asked for one thing ("play music and tell me the
+    time" -> the LLM, which can do both); the result says plainly what happened."""
+    msgs = state.get("messages") or []
+    i = len(msgs) - 1
+    while i >= 0 and not isinstance(msgs[i], AIMessage):
+        i -= 1
+    if i < 0 or len(msgs[i].tool_calls or []) != 1:
+        return None
+    call = msgs[i].tool_calls[0]
+    if call.get("name") not in DIRECT_TOOLS:
+        return None
+    for m in reversed(msgs[:i]):                 # an earlier tool step this turn -> no
+        if isinstance(m, HumanMessage):
+            break
+        if isinstance(m, ToolMessage):
+            return None
+    query = last_user_query(state)
+    if "[SYSTEM]" in query or not single_request(query):
+        return None
+    result = next((m for m in msgs[i + 1:] if isinstance(m, ToolMessage)
+                   and m.tool_call_id == call.get("id")), None)
+    return direct_reply(call["name"], str(result.content)) if result is not None else None
+
+
+def _direct_reply_node(state: AgentState) -> dict:
+    said = _direct_sentence(state) or ""
+    logger.info("direct reply (no second LLM call): %r", said)
+    return {"messages": [AIMessage(content=said)]}
 
 
 # ── Graph builder ──────────────────────────────────────────────────────────────
@@ -439,6 +477,8 @@ def build_graph(checkpointer=None):
     # Utility nodes
     builder.add_node("turn_entry",      turn_entry_node)
     builder.add_node("handle_handover", handle_handover)
+    builder.add_node("direct_reply",    _direct_reply_node)
+    builder.add_edge("direct_reply", END)
 
     # Per agent: a loop-guarded agent node, its ToolNode, and the edges between them.
     for name, spec in SPECS.items():
@@ -455,7 +495,7 @@ def build_graph(checkpointer=None):
         builder.add_conditional_edges(
             f"{name}_tools",
             lambda s, a=name: _route_after_tools(s, a),
-            {"handle_handover": "handle_handover", name: name},
+            {"handle_handover": "handle_handover", "direct_reply": "direct_reply", name: name},
         )
 
     # Entry

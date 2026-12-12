@@ -47,10 +47,11 @@ from langrobo_core.prompts import render_tools, render_web_rules    # noqa: E402
 from langrobo_core.registry import SPECS                            # noqa: E402
 from langrobo_core.utils.message_utils import prepare_messages_for_agent  # noqa: E402
 from langrobo_core.utils.speech_stream import strip_thought_residue       # noqa: E402
+from langrobo_core.graph.build import _direct_sentence                    # noqa: E402
 
 T = "[Time now: 4:30 PM, say: half past four in the afternoon] "
 GUARD_TOKENS = 40          # services/thinking_guard.LIMIT_TOKENS
-stats = {"thinking_loops": 0, "cold_switches": 0}
+stats = {"thinking_loops": 0, "cold_switches": 0, "direct": 0}
 
 
 # ── checks ───────────────────────────────────────────────────────────────────
@@ -117,9 +118,25 @@ CONFUSED = ("not sure what you", "referring to", "didn't quite catch")
 
 # ── canned tool results for step 2 (exactly the shapes the real tools return) ─
 
+def _music_result(a):
+    return {"play": f"playing {(a.get('query') or 'Top Hits 2026').title()} 🔥 Official Mix 🎧 Shakira, Avicii",
+            "stop": "stopped Top Hits 2026 Mix", "pause": "paused Top Hits 2026 Mix",
+            "resume": "playing Top Hits 2026 Mix again", "next": "playing Kesariya (Official Video)",
+            }.get(a.get("action"), "nothing is playing")
+
+
+def _reminder_result(a):
+    kind = a.get("kind") or "alarm"
+    if a.get("minutes"):
+        m = float(a["minutes"])
+        return f"Set: {kind}, in {int(m)} minute{'s' if m != 1 else ''}."
+    return f"Set: {kind}, at {a.get('at') or '6:00 AM'}."
+
+
+# a value, or a function of the call's args (what the real tool would return)
 TOOL_RESULTS = {
-    "music": "playing Top Hits 2026 Mix (YouTube, 3:12:04)",
-    "set_reminder": "Set: alarm, at 6:00 AM.",
+    "music": _music_result,
+    "set_reminder": _reminder_result,
     "tavily_search": "Hyderabad weather today: overcast, 24 C, light breeze, no rain expected.",
     "send_telegram_photo": "Photo sent to Rakesh.",
     "ask_photos": "helmet: on the floor, about 1.1 m straight ahead (seen 2 min ago)",
@@ -300,10 +317,18 @@ def main():
         t2 = None
         if resp.tool_calls and got in TOOL_RESULTS:
             tc = resp.tool_calls[0]
-            follow = msgs + [AIMessage("", tool_calls=[{**tc, "type": "tool_call"}]),
-                             ToolMessage(TOOL_RESULTS[got], tool_call_id=tc["id"], name=got)]
-            resp2, t2 = ask(entry, follow)
-            detail = f"{detail} => {text_of(resp2)[:80]!r}"
+            follow = msgs + [AIMessage("", tool_calls=[{**{k: v for k, v in c.items() if k != "type"}, "type": "tool_call"}
+                                                       for c in resp.tool_calls]),
+                             ToolMessage(TOOL_RESULTS[got](tc["args"]) if callable(TOOL_RESULTS[got]) else TOOL_RESULTS[got],
+                                         tool_call_id=tc["id"], name=got)]
+            said = _direct_sentence({"messages": follow, "active_agent": entry})
+            if said:                       # graph/build.py speaks it: no 2nd LLM call
+                stats["direct"] += 1
+                t2 = 0.0
+                detail = f"{detail} => direct {said!r}"
+            else:
+                resp2, t2 = ask(entry, follow)
+                detail = f"{detail} => {text_of(resp2)[:80]!r}"
         final = t1 + (t2 or 0)
         rows.append(dict(tags=tags, text=text, entry=entry, got=got, ok=ok, t1=round(t1, 2),
                          t2=round(t2, 2) if t2 else None, final=round(final, 2), detail=str(detail)[:300]))
@@ -320,7 +345,8 @@ def main():
     n_ok = sum(r["ok"] for r in rows)
     print(f"TOTAL {n_ok}/{len(rows)}  median final {statistics.median(r['final'] for r in rows):.1f}s  "
           f"(step 1 {statistics.median(r['t1'] for r in rows):.1f}s)")
-    print(f"thinking loops cut (as the live guard does): {stats['thinking_loops']}")
+    print(f"thinking loops cut (as the live guard does): {stats['thinking_loops']}; "
+          f"spoken directly (no 2nd LLM call): {stats['direct']}")
     if args.save:
         out = Path.home() / "voice_lab" / "agents_eval"
         out.mkdir(parents=True, exist_ok=True)
