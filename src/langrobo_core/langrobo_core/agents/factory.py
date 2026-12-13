@@ -54,7 +54,25 @@ def _has_turn_result(messages: list) -> bool:
 # Sentences in a tool result that talk TO THE MODEL, not to the user.
 _FOR_THE_MODEL = re.compile(
     r"tell (the user|them)|do not|don't|never|the robot has moved|camera view has "
-    r"changed|any photo|call look|\(tool|nothing i do", re.IGNORECASE)
+    r"changed|any photo|call look|\(tool|nothing i do|error invoking tool|"
+    r"field required|fix the error", re.IGNORECASE)
+
+# The same call (name + args) twice in one step = a generation loop, not a plan.
+# Live 2026-12-13 10:00 a Telegram "rotate 90 right" came back as ~30 alternating
+# music stop / play "Naatu Naatu" calls (the last cut off, args {}); ToolNode ran
+# them all: the song started and stopped for 30 s and Telegram got the raw error.
+_CONFUSED = "Sorry, I got mixed up there. Could you say that again?"
+
+
+def looped_tool_calls(calls) -> bool:
+    """True when one step repeats an identical tool call (pure)."""
+    seen = set()
+    for c in calls or []:
+        key = (c.get("name"), repr(sorted((c.get("args") or {}).items())))
+        if key in seen:
+            return True
+        seen.add(key)
+    return False
 
 
 def reply_from_tool(text: str, max_sentences: int = 2) -> str:
@@ -133,6 +151,15 @@ def build_agent(spec: AgentSpec):
         if response is None:
             response = safe_invoke(llm, msgs, logger, agent=spec.name,
                                    allow_streaming=not needs_result)
+        if looped_tool_calls(response.tool_calls):
+            logger.warning("%s repeated the same tool call in one step (%d calls) -- "
+                           "a generation loop; asking again", spec.name, len(response.tool_calls))
+            retry = get_llm(spec.name, streaming=False, ban_thinking=True)
+            response = safe_invoke(retry.bind_tools(spec.tools), msgs, logger, agent=spec.name,
+                                   allow_streaming=False)
+            if looped_tool_calls(response.tool_calls):
+                logger.warning("%s looped again -- running no tools", spec.name)
+                response = AIMessage(content=_CONFUSED)
         if _is_blank(response):
             # Gemma 4 on this llama.cpp sometimes wraps its answer in channel
             # markers; STREAMED, the server then files the whole answer as
