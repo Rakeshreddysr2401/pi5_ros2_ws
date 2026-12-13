@@ -1073,7 +1073,15 @@ class STTNode(Node):
             st = json.loads(msg.data)
         except ValueError:
             return
-        self._music_title = st.get('title') or '' if st.get('playing') else ''
+        title = st.get('title') or '' if st.get('playing') else ''
+        started = bool(title) and title != self._music_title
+        self._music_title = title
+        # A song just started: close the follow-up window now (as Alexa does).
+        # Left open, the song drowned anything said in it -- live 2026-12-13
+        # 09:26 two follow-ups over a fresh song came back empty, the owner
+        # unaware he had to say "Hey Kino" (which pauses the song) first.
+        if started and self._acoustic and self._awake and not self._in_speech:
+            self._awake_until = 0.0        # the frame loop sleeps + plays the sleep cue
 
     def _on_robot_speech(self, msg: String) -> None:
         if msg.data == '<|eou|>':                  # SPEECH_EOU, end of one reply
