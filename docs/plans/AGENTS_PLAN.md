@@ -93,6 +93,36 @@ turn's AIMessage, so history = what was heard.
 Live expectation: music 8.1 s -> ~5.7 s (the tool's ~3.4 s stays). To be
 confirmed on the robot.
 
+### Results 2026-12-13 (overnight + morning) -- all KEPT, live
+
+| Commit | Change | Measured |
+|---|---|---|
+| 6636bb9, 6095f53 | A2: music / alarm result spoken directly | live music 8.1 -> 5.2 s, alarm 2.3 s |
+| 4fd77b3 | A5: core household facts in every chat prompt; `get_current_time(minutes_from_now)` | facts 3/3, answer 12/12 |
+| 4c51bb8 | A4: short "yes" to the robot's own offer acts; "play some music" plays at once | context 7/8 -> 8/8 |
+| 6e39a85 | A6: `[Called by name]` tag, never silent after "Hey Kino" | called 5/5 (one noisy miss on the 09:49 run) |
+| ae16bb7 | 13 everyday-assistant cases (volume, lists, alarms, news, messages) | 13/13 |
+| 76b1903 | "heard you" chime on every command; direct replies for volume, lists, Telegram, reminder cancel, memory | memory turn 40 s -> instant |
+| aa40cc2 | the wake word unmutes a muted speaker (misheard "Silent" had muted it) | live mute -> wake -> unmuted |
+| b6ff478 | `music(avoid=)` + media title filter ("not birthday") | new case 0/2 -> 2/2, music 8/8 |
+| 1a9be2a | a song starting closes the follow-up window (speech over a fresh song was lost) | live |
+
+Full run 2026-12-13 09:49: **62/63, median final 2.7 s**. On the 39 cases
+shared with the 02:31 baseline: **37/39, 4.2 s -> 39/39, 2.7 s** (fixed:
+weather with the home city, "where am I staying").
+
+Rejected: a docstring line telling the model to leave avoided words out of the
+music query -- Gemma copied the example verbatim (0/2).
+
+Lessons:
+- never run the eval while the owner talks: one shared Mac made live turns 48-94 s;
+- Pi undervoltage: two reboots 08:30 / 08:40, then WiFi would not associate
+  until `modprobe -r brcmfmac; modprobe brcmfmac`.
+
+Next: A3 fallback LLM when the Mac is down; Mac speculative decoding (prefill
+118 tok/s, decode 12.5 tok/s); music start ~10 s (5 s LLM + 4 s YouTube);
+the "Hey Kino, <command>" said during the wake cue.
+
 ## 3. How a change is kept
 
 1. Run A1 (+ gemma_flow_eval) before: record the numbers.
