@@ -230,6 +230,9 @@ def cases():
     add("daily", "How many kilometres is ten miles?", says("sixteen", "16"))
     add("daily", "Good morning", says(max_chars=200))
     add("daily music", "What song is this?", call("music", action="status"), music_playing())
+    add("daily music", "Play a movie song, not birthday songs",
+        either(call("music", action="play", query=lambda q: q and "birthday" not in q.lower()),
+               call("music", action="play", avoid=lambda a: "birthday" in (a or "").lower())))
     add("daily music", "Pause the music", call("music", action="pause"), music_playing())
 
     # alarms / reminders

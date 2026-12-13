@@ -31,6 +31,7 @@ the reply says why; the node never exits.
 """
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -185,7 +186,7 @@ class MediaNode(Node):
                 self._apply_volume()
             return True, f'music volume {self._level}%'
         if op == 'play':
-            return self._play_query((cmd.get('query') or '').strip())
+            return self._play_query((cmd.get('query') or '').strip(), cmd.get('avoid') or '')
         with self._lock:
             if op == 'stop':
                 was = self._title
@@ -206,7 +207,7 @@ class MediaNode(Node):
             return self._play_next()
         return False, f'unknown music op {op!r}'
 
-    def _play_query(self, query: str) -> tuple[bool, str]:
+    def _play_query(self, query: str, avoid: str = '') -> tuple[bool, str]:
         if self._error and (Gst is None or yt_dlp is None):
             return False, f'I cannot play music: {self._error}'
         if not query:
@@ -217,6 +218,12 @@ class MediaNode(Node):
         except Exception as e:
             return False, f'I could not search for {query!r} ({type(e).__name__}) -- is the internet up?'
         entries = [e for e in (found or {}).get('entries') or [] if playable_entry(e)]
+        # "not birthday": drop matches whose title names what the user ruled out
+        # (live 2026-12-13 a search worded "..., not birthday songs" played one).
+        banned = [w for w in re.split(r'[,\s]+', avoid.lower()) if len(w) > 2]
+        if banned:
+            entries = [e for e in entries
+                       if not any(w in (e.get('title') or '').lower() for w in banned)]
         if not entries:
             return False, f'I found nothing for {query!r}'
         with self._lock:
