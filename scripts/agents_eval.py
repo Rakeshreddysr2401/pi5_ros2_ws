@@ -155,12 +155,12 @@ TOOL_RESULTS = {
     "set_reminder": _reminder_result,
     "tavily_search": "Hyderabad weather today: overcast, 24 C, light breeze, no rain expected.",
     "speaker_volume": lambda a: f"volume {a.get('level') if (a.get('level') or -1) >= 0 else 60 + int(a.get('change') or 0)}%",
-    "household_list": lambda a: ("Added to the shopping list: milk." if a.get("action") == "add"
-                                 else "Shopping list: milk, eggs, rice."),
+    "household_list": lambda a: ("Added milk to the shopping list." if a.get("action") == "add"
+                                 else "The shopping list has 3: milk, eggs and rice."),
     "reminders": lambda a: ("Cancelled: alarm, at 6:00 AM tomorrow." if a.get("action") == "cancel"
                             else "Set: alarm, at 6:00 AM tomorrow; timer for tea, in 4 minutes."),
-    "send_telegram_message": "Message sent to Amma.",
-    "send_telegram_photo": "Photo sent to Rakesh.",
+    "send_telegram_message": "Message delivered to Amma on Telegram.",
+    "send_telegram_photo": "Photo sent to Rakesh on Telegram.",
     "ask_photos": "helmet: on the floor, about 1.1 m straight ahead (seen 2 min ago)",
     "memory": "No matching memory.",
     "last_seen": "Not seen yet.",

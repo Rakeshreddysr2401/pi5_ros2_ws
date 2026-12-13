@@ -155,7 +155,7 @@ pi5_stt_node:
     # + WAV clips of wakes and near-misses. Read: scripts/wake_report.py. "" = off.
     wake_log_dir: /home/rakhi24/ros2_ws/logs/wake
     wake_log_clips: true
-    heard_cue: true          # a chime when the llm filter accepts a sentence (addressing_mode: llm only)
+    heard_cue: true          # two soft rising notes the moment a command goes to the brain ("I heard you, thinking")
     # Speak the acknowledgement only if you PAUSE after the name. Saying
     # "Kino, go to the kitchen" in one breath skips it rather than talking
     # over the command (see wake_cue.py).

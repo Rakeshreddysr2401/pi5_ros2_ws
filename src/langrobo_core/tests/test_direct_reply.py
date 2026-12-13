@@ -40,6 +40,35 @@ def test_reminders():
     assert direct_reply("set_reminder", "Could not set it: bad time. Ask the user when.") is None
 
 
+def test_volume_lists_messages_cancel():
+    assert direct_reply("speaker_volume", "volume 70%") == "Volume 70 percent."
+    assert direct_reply("speaker_volume", "volume 100% -- that is the maximum") == "Volume 100 percent, the maximum."
+    assert direct_reply("speaker_volume", "unmuted, volume 40%") == "Volume 40 percent."
+    assert direct_reply("speaker_volume", "muted") == "Muted."
+    assert direct_reply("speaker_volume", "volume is 60%") is None
+    assert direct_reply("speaker_volume", "Could not do it: the speaker did not accept the volume") is None
+    assert direct_reply("household_list", "Added milk and eggs to the shopping list.") == "Added milk and eggs to the shopping list."
+    assert direct_reply("household_list", "Cleared the shopping list (3 items).") == "Cleared the shopping list, 3 items."
+    assert direct_reply("household_list", "Added rice to the shopping list. milk was already on it.") is None
+    assert direct_reply("household_list", "The shopping list has 3: milk, eggs and rice.") is None
+    assert direct_reply("send_telegram_message", "Message delivered to Amma on Telegram.") == "Sent to Amma."
+    assert direct_reply("send_telegram_photo", "Photo sent to Rakesh on Telegram.") == "Photo sent to Rakesh."
+    assert direct_reply("send_telegram_message", "Telegram error. Tell the user the message to Amma did not go through.") is None
+    assert direct_reply("reminders", "Cancelled: alarm, at 6:00 AM tomorrow.") == "Okay, cancelled: alarm, at 6:00 AM tomorrow."
+    assert direct_reply("reminders", "Set: alarm, at 6:00 AM tomorrow.") is None
+
+
+def test_memory():
+    assert direct_reply("memory", "Remembered: The household lives in Hyderabad.") == \
+        "Got it. I'll remember that the household lives in Hyderabad."
+    assert direct_reply("memory", "Already knew that: Amma likes filter coffee.") == \
+        "I already know that Amma likes filter coffee."
+    assert direct_reply("memory", "Forgot: The user's car keys are in the blue drawer.") == \
+        "Okay, I've forgotten that the user's car keys are in the blue drawer."
+    assert direct_reply("memory", "- Amma likes filter coffee (today)") is None
+    assert direct_reply("memory", "Nothing remembered about that.") is None
+
+
 def test_other_tools_are_never_direct():
     assert direct_reply("tavily_search", "Hyderabad weather ...") is None
     assert direct_reply("move_robot", "Movement done: F:50.") is None

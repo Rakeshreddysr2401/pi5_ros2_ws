@@ -1064,9 +1064,7 @@ class STTNode(Node):
             self._accept(text, 'held until the turn ended')
 
     def _accept(self, text: str, why: str) -> None:
-        """Addressed: chime at once (the owner hears it was heard), then send it on."""
-        if self._heard_cue:
-            self._cue_pub.publish(String(data='heard'))
+        """Addressed: send it on (_forward chimes, so the owner hears it was heard)."""
         self.get_logger().info(f'for me ({why})')
         self._forward(text)
 
@@ -1091,7 +1089,13 @@ class STTNode(Node):
                 and time.monotonic() - self._robot_last_at < ROBOT_QUESTION_S)
 
     def _forward(self, text: str) -> None:
-        """Send a turn to the brain and hold the follow-up window open."""
+        """Send a turn to the brain and hold the follow-up window open.
+
+        Chimes first (cue 'heard', two soft rising notes): every forwarded turn,
+        not only the llm-filter path. Owner 2026-12-13: "how do I know it picked
+        it or not" -- a slow reply and a lost one sounded the same (silence)."""
+        if self._heard_cue:
+            self._cue_pub.publish(String(data='heard'))
         self.get_logger().info(f'command: {text!r}')
         self._input_pub.publish(String(data=text))
         self._awake_until = time.monotonic() + self._follow_up_s

@@ -77,7 +77,65 @@ def _reminder(result: str) -> str | None:
     return f"Okay, {what} set {when}."
 
 
-_DIRECT = {"music": _music, "set_reminder": _reminder}
+def _volume(result: str) -> str | None:
+    # audio_device_node: "volume 70%", "volume 100% -- that is the maximum",
+    # "muted", "unmuted, volume 40%". "volume is N%" is a question's answer: LLM.
+    r = (result or "").strip()
+    m = re.fullmatch(r"(?:unmuted, )?volume (\d+)%( -- that is the (maximum|minimum))?", r)
+    if m:
+        edge = f", the {m.group(3)}" if m.group(3) else ""
+        return f"Volume {m.group(1)} percent{edge}."
+    if r == "muted":
+        return "Muted."
+    return None
+
+
+def _list(result: str) -> str | None:
+    # tools/lists.py: add/remove/clear already speak a full sentence; "show"
+    # ("The shopping list has 3: ...") is an answer the LLM may want to shorten.
+    r = (result or "").strip()
+    if re.match(r"(Added|Removed|Cleared) ", r) and "not on the" not in r and "already" not in r:
+        return r.replace(" list (", " list, ").replace(" items).", " items.")
+    return None
+
+
+def _telegram(result: str) -> str | None:
+    m = re.fullmatch(r"(Message delivered|Photo sent) to (.+?) on Telegram\.", (result or "").strip())
+    if not m:
+        return None        # failures carry "did not go through" + instructions: LLM
+    return f"{'Sent' if m.group(1).startswith('Message') else 'Photo sent'} to {m.group(2)}."
+
+
+def _reminders(result: str) -> str | None:
+    r = (result or "").strip()
+    return f"Okay, c{r[1:]}" if r.startswith("Cancelled: ") else None   # "list" answers: LLM
+
+
+_LOWER_FIRST = frozenset("the a an my our your his her their this that these those we they it "
+                         "there i".split()) - {"i"}
+
+
+def _memory(result: str) -> str | None:
+    # tools/memory.py remember/forget. Spoken directly ALSO for speed: a core
+    # fact changes chat's HOUSEHOLD block, and a second call in the same turn
+    # re-read ~4k prompt tokens -- 40 s live 2026-12-13 ("Hyderabad"); the idle
+    # warm after the turn pays that instead.
+    r = (result or "").strip()
+    for head, say in (("Remembered: ", "Got it. I'll remember that"),
+                      ("Already knew that: ", "I already know that"),
+                      ("Forgot: ", "Okay, I've forgotten that")):
+        if r.startswith(head):
+            fact = r[len(head):].strip().rstrip(".")
+            first = fact.split(" ", 1)[0]
+            if first.lower() in _LOWER_FIRST:      # "The household ..." -> "the household ..."; names stay
+                fact = first.lower() + fact[len(first):]
+            return f"{say} {fact}."
+    return None        # recall answers and refusals: LLM
+
+
+_DIRECT = {"memory": _memory, "music": _music, "set_reminder": _reminder, "speaker_volume": _volume,
+           "household_list": _list, "send_telegram_message": _telegram,
+           "send_telegram_photo": _telegram, "reminders": _reminders}
 DIRECT_TOOLS = frozenset(_DIRECT)
 
 # One request per sentence: "play some music and tell me the time" must reach
