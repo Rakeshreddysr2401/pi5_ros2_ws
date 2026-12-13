@@ -112,6 +112,11 @@ class AudioDeviceNode(Node):
         self._last_reply: dict = {}
         self._volumes = self._load_volumes()
         self.create_subscription(String, '/audio/cmd', self._on_cmd, 10)
+        # "Hey Kino" always gets an answer (as on Alexa/Siri): a mute silences
+        # music and talk until the owner calls the robot again. Live 2026-12-13
+        # a misheard "Silent" muted the sink, and the wake cue and every reply
+        # after it played into the mute -- the robot seemed deaf for 10 min.
+        self.create_subscription(Bool, '/voice/listening', self._on_listening, 10)
 
         self._active: dict | None = None      # the device currently routed
         self._ready = False
@@ -371,6 +376,18 @@ class AudioDeviceNode(Node):
                 return self._bt_pair_cmd(cmd.get('name', ''))
             return False, f'unknown bluetooth action {action!r}'
         return False, f'unknown op {op!r}'
+
+    def _on_listening(self, msg: Bool) -> None:
+        if msg.data and self._ready:
+            threading.Thread(target=self._unmute_for_wake, daemon=True).start()
+
+    def _unmute_for_wake(self) -> None:
+        with self._lock:
+            sink = self._sink()
+            _, muted = bt_audio.get_volume(sink)
+            if muted:
+                ok, _ = bt_audio.set_mute(sink, False)
+                self.get_logger().info(f'wake word on a muted speaker -> unmuted ({"ok" if ok else "failed"})')
 
     def _sink(self):
         return (self._active or {}).get('sink_id') or '@DEFAULT_AUDIO_SINK@'
