@@ -731,6 +731,26 @@ def place_key(name: str) -> str:
     return "_".join(words)
 
 
+# Not names: "save this location" was saved as "current location" (2026-12-22), a place
+# nobody can ask for later.
+_NO_NAME = {"location", "place", "spot", "position", "here", "current_location",
+            "current_place", "current_position", "current_spot"}
+
+
+def find_place(name: str, known) -> str | None:
+    """The saved place meant by `name`: the same key, else the ONE place whose name holds
+    all the words said ("hall" -> "ajay_hall"). Two candidates = None: ask, never guess."""
+    key = place_key(name)
+    if not key:
+        return None
+    for k in known:
+        if place_key(k) == key:
+            return k
+    said = set(key.split("_"))
+    near = [k for k in known if said <= set(place_key(k).split("_"))]
+    return near[0] if len(near) == 1 else None
+
+
 def _seen_as_object(bridge, name: str) -> bool:
     """Is there a THING of that name in object memory (remember_object, photos)?"""
     from ..services import object_memory
@@ -769,7 +789,7 @@ def navigate_to_pose(location: str,
 
     known = bridge.get_known_locations()
     key = place_key(location)
-    loc = next((k for k in known if place_key(k) == key), None) if key else None
+    loc = find_place(location, known)
 
     if loc is None:
         if key and _seen_as_object(bridge, location):
@@ -787,7 +807,7 @@ def navigate_to_pose(location: str,
 
     x, y, yaw_deg = known[loc]
     bridge.start_nav_to_pose(x, y, yaw_deg, label=loc)
-    return (f"Navigation started: heading to '{location}' ({x:.1f}, {y:.1f}). "
+    return (f"Navigation started: heading to '{loc.replace('_', ' ')}' ({x:.1f}, {y:.1f}). "
             f"I will report when I arrive." + view_stale_note())
 
 
@@ -815,8 +835,8 @@ def save_location(name: str,
                 "giving me a fix, so I can't save this spot.")
     x, y, yaw = pose
     key = place_key(name)
-    if not key:
-        return "Ask what to call this place."
+    if not key or key in _NO_NAME:
+        return "Not saved: ask the user what to call this place."
     lasts = bridge.add_known_location(key, round(x, 2), round(y, 2), round(yaw, 1))
     said = key.replace("_", " ")
     if lasts is False:

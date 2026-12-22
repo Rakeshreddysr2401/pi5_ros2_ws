@@ -81,6 +81,23 @@ def _chat_context() -> str:
     return _today_line() + _household_line()
 
 
+def _navigate_context() -> str:
+    """The saved places by name. Without them "Take a child bedroom" (heard for "take me
+    to the child bedroom") was asked for a direction and a distance, with that place saved
+    (2026-12-22). Names only and sorted: the prompt changes when a place is saved, not
+    when the pose does, so the KV cache holds."""
+    try:
+        from .tools import _bridge
+        names = sorted(k.replace("_", " ") for k in _bridge.get().get_known_locations())
+    except Exception:
+        names = []
+    if not names:
+        return "\n== SAVED PLACES ==\nNone yet.\n"
+    return ("\n== SAVED PLACES ==\n" + ", ".join(names) + "\nThe user's words come through a "
+            "microphone and may be a little wrong: a request that names one of these, or "
+            "nearly, is navigate_to_pose to it.\n")
+
+
 # ── The spec ─────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -185,6 +202,7 @@ _SPECS: tuple[AgentSpec, ...] = (
                   "turn left 90 degrees", "save this spot as dining area", "stop"]
                  + (["follow me"] if FOLLOW_ENABLED else []),
         prompt=prompts.NAVIGATE_PROMPT,
+        context=_navigate_context,
         tools=NAVIGATE_TOOLS,
         slot=2,
         # Sticky since 2026-09-08. It was not, because navigate ends its turn

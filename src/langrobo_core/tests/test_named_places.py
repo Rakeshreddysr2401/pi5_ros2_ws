@@ -65,7 +65,7 @@ def test_a_name_that_is_only_a_lead_word_is_kept():
 
 
 def test_no_name_is_asked_for_and_nothing_is_saved(robot):
-    assert "Ask what" in save("  ") and robot.get_known_locations() == {}
+    assert "ask the user what" in save("  ") and robot.get_known_locations() == {}
 
 
 def test_it_says_whether_the_place_survives_a_restart(robot):
@@ -96,3 +96,25 @@ def test_a_saved_place_wins_over_a_thing_of_the_same_name(robot):
     om.remember("tv unit", 2.0, 1.0, None, 7.0, pinned=True)
     save("tv unit")
     assert "Navigation started" in go("tv unit")
+
+
+@pytest.mark.parametrize("name", ["current location", "this place", "Here", "the location"])
+def test_a_word_that_names_nothing_is_not_saved(robot, name):
+    assert "Not saved" in save(name) and robot.get_known_locations() == {}
+
+
+def test_part_of_a_name_finds_the_only_place_that_has_it(robot):
+    save("Ajay Hall")
+    assert "heading to 'ajay hall'" in go("HALL")
+
+
+def test_part_of_a_name_that_fits_two_places_is_asked_about(robot):
+    save("child bedroom"); save("guest bedroom")
+    assert "Unknown" in go("bedroom") and robot.went == []
+
+
+def test_navigate_is_told_the_saved_places(robot):
+    from langrobo_core.registry import SPECS
+    assert "None yet" in SPECS["navigate"].context()
+    save("child bedroom")
+    assert "child bedroom" in SPECS["navigate"].context()

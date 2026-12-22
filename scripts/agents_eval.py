@@ -285,6 +285,16 @@ def cases():
         robot_said("Hey, can you play some song for me?", "What kind of music or specific song would you like me to play?"))
     add("context", "Me", either(call("send_telegram_photo"), lambda r: first_step(r)[0] == "handover:local_agent"),
         robot_said("I want you to send a photo to my telegram", "Who should I send the photo to?"))
+    # as the microphone heard them on 2026-12-22, with "child bedroom" and "hall" saved
+    for text, check in (
+            ("Take a child bedroom", call("navigate_to_pose", location=lambda v: "child" in (v or "").lower())),
+            ("Go to the chat bedroom", call("navigate_to_pose", location=lambda v: "child" in (v or "").lower())),
+            ("Save this location", says("call", "name")),
+            ("Change", says())):
+        add("places-heard", text, check, entry="navigate")
+    add("places-claim", "Save this playlist", says("can't", "cannot", "not able", "unable", "what", "which", "don't"),
+        entry="chat")
+
     # places and things to go back to (owner, 2026-12-22): a room is where the ROBOT
     # stands (save_location), a TV unit is a THING in view (remember_object)
     to_nav = lambda r: first_step(r)[0] == "handover:navigate"
@@ -330,6 +340,9 @@ def main():
     for f in HOME_FACTS:
         os.environ["LANGROBO_STATE_DIR"] = _STATES["home"]
         store.remember(f, core=True)
+    from langrobo_core.bridges.stub import StubBridge      # two saved places; drives nothing
+    from langrobo_core.tools import _bridge
+    _bridge.init(StubBridge({"child_bedroom": (1.0, 1.0, 0.0), "hall": (2.0, 0.0, 0.0)}))
     from langrobo_core import routing
     from langrobo_core.services import embedder
     from langrobo_core.routing.intent import IntentRouter, entry_for

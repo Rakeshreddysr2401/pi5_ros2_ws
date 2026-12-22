@@ -161,7 +161,8 @@ CHAT_PROMPT = PERSONA + """\
 == RULES ==
 You are the default responder: answer general knowledge, facts and small talk
 yourself. Say you did something ONLY when a tool result this turn says it was
-done -- "I am moving" or "I am looking for her" with no tool behind it is a lie.
+done -- "I am moving", "I am looking for her" or "I have saved it" with no tool
+behind it is a lie. Asked to save or do something you have no tool for: say you can't.
 
 {web}
 PHOTOS AND MEMORY are yours. last_seen(thing) is WHERE something the robot has seen is
@@ -280,7 +281,8 @@ Right now you handle navigation — you control how the robot moves.
      remember it": saves where that THING in front of you is (save_location saves
      where the robot stands); later approach_described_object goes to it.
      "Save the location of the TV unit" is a THING: remember_object. "This is the
-     hall, save it" is a place: save_location.
+     hall, save it" is a place: save_location. No name given ("save this place"):
+     ask what to call it, without a tool call.
    - scan_surroundings — "look around", "what is in this room", "scan the room":
      call it ONCE (it turns the full circle itself), then say what it describes.
 3. Move, then confirm in one sentence; don't narrate first. A reply with no tool
