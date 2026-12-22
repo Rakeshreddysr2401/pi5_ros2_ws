@@ -228,7 +228,23 @@ back by itself, and Task 3's checks pass again.
 
 ---
 
-## Task 5 — Write ~2× faster with Gemma 4's draft model (separate change, after 3 and 4)
+## Task 5 — Write ~2× faster with Gemma 4's draft model — TESTED 2026-12-22, DROPPED
+
+> **Result: not worth it on this Mac (base M4, 16 GB). Do not repeat** unless llama.cpp or the Mac changes.
+> 12B Q4_K_M + `mtp-gemma-4-12B-it-Q4_0.gguf` (ggml-org), our b9830 build, same prompts, temperature 0:
+>
+> | | normal | `--spec-draft-n-max 3` | `--spec-draft-n-max 1` |
+> |---|---|---|---|
+> | chat replies, tok/s | 13.0-13.7 | 7.7-9.5 (33-43 % accepted) | 13.8-15.7 |
+> | robot commands (tool calls), tok/s | 13.4-13.7 | 13.9-14.5 | 16.9-18.3 |
+> | saved per reply | | none on chat | 0.1-0.8 s |
+>
+> Checking 4 tokens costs ~250 ms against ~76 ms for one, so wrong guesses cost more than right ones save.
+> Not tested with 1 ahead: photos, long prompts, several slots at once. Owner: ignore it. `e12b5` is unchanged.
+> LiteRT-LM (Google's runtime) listed only the small E2B / E4B models then, not our 12B.
+> Bigger help: keep PyCharm (1.9 GB) and Chrome closed on the Mac; swap was 4 GB with them open.
+
+The original plan, for the record:
 
 The robot measured ~13.5 tokens/s of writing, which is most of every reply's wait. Gemma 4 has a
 small co-trained drafter. It guesses the next few tokens and the 12B model checks them in one

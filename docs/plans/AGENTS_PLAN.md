@@ -119,8 +119,11 @@ Lessons:
 - Pi undervoltage: two reboots 08:30 / 08:40, then WiFi would not associate
   until `modprobe -r brcmfmac; modprobe brcmfmac`.
 
-Next: A3 fallback LLM when the Mac is down; Mac speculative decoding (prefill
-118 tok/s, decode 12.5 tok/s); music start ~10 s (5 s LLM + 4 s YouTube);
+2026-12-22: named places reworked (../PLACES_AND_THINGS.md), eval tags `places*`.
+The full 63-case run has NOT been repeated since. Mac speculative decoding tested and
+dropped (MAC_MINI_TASKS.md Task 5).
+
+Next: A3 fallback LLM when the Mac is down; music start ~10 s (5 s LLM + 4 s YouTube);
 the "Hey Kino, <command>" said during the wake cue.
 
 ## 3. How a change is kept

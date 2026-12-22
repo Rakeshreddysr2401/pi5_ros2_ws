@@ -263,7 +263,8 @@ returns as soon as the drive starts; arrival comes back later as a `[SYSTEM]`
 turn. Not in view: it turns a full circle, 8 views; still not found, it drives
 to an open spot it has not searched (from the LiDAR, `utils/viewpoints.py`) and
 circles again -- 3 spots in all (2026-10-13; FIND_AND_GO.md has the whole flow).
-`navigate_to_pose("kitchen")` goes to a saved location the same way.
+`navigate_to_pose("kitchen")` goes to a saved location the same way
+(saving and matching names: PLACES_AND_THINGS.md).
 
 `follow_person` ("follow me" / "come to me") runs on the Jetson's follow_node
 (INTEGRATION_GAPS.md §8). Nobody in view: it turns to find someone and says
@@ -317,7 +318,7 @@ E4B would roughly meet the ≤2s first-audio budget).
 
 | Path | Contents |
 |---|---|
-| `~/.langrobo/locations.json` | spots saved with `save_location` — each stamped with the odom origin it was measured under; one from a since-reset origin is dropped rather than served (OPERATIONS.md §"Robot state files") |
+| `~/.langrobo/locations.json` | spots saved with `save_location` — each stamped with the odom origin it was measured under; one from a since-reset origin is dropped unless the same house map is resumed (OPERATIONS.md §"Robot state files") |
 | `~/.langrobo/telegram_offset` | inbound cursor — exactly-once across restarts |
 | `~/.langrobo/telegram_deferred.json` | messages queued during quiet hours |
 | `~/ros2_ws/.env` | keys + service settings (validated at boot) |

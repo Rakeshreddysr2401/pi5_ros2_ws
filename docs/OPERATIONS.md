@@ -66,7 +66,7 @@ Studio against `127.0.0.1` — an HTTPS page cannot call `http://<pi5-ip>:2024`,
 browsers block it as mixed content with no visible error:
 
 ```bash
-ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.16
+ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.5
 # then: https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024
 ```
 
@@ -130,13 +130,14 @@ Robot state files: `~/.langrobo/` — `locations.json` (spots saved with
 file to reset that memory.
 
 `locations.json` entries are stamped with the odom origin's `origin_epoch`
-(from `/fusion/status`, 2026-09-10). The rover has no persistent map, so a
-restart of the Jetson's pose layer — container restart, `./rover pose`,
+(from `/fusion/status`, 2026-09-10). A restart of the Jetson's pose layer — container restart, `./rover pose`,
 a cuVSLAM divergence recovery — starts a new origin, and every location
 stamped with the old one is silently dropped from `get_known_locations()`
 (`ros2_bridge.py:_rebuild_known_locations`) rather than served against
-coordinates that no longer mean anything. The file itself is untouched;
-re-run `save_location` to make a spot usable again this session.
+coordinates that no longer mean anything. **Exception:** a place saved while the
+Jetson announced its house map also stores its pose in that map, and is served again
+when the same map is resumed. Otherwise the file is untouched: save the spot again.
+User guide: [PLACES_AND_THINGS.md](PLACES_AND_THINGS.md).
 
 ## Telegram channel
 

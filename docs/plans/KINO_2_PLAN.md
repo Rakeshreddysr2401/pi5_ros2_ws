@@ -22,7 +22,7 @@ Hardware this plan is limited to — nothing new to buy:
 |---|---|---|
 | ✅ | **Entry classifier** on the Pi (`langrobo_core/routing`) — 70/70 right on real turns, skips 45 of 67 handovers (~3 s each) | built, `LANGROBO_INTENT_ROUTING=on` in `.env`; live after a brain restart |
 | ✅ | **Facts memory** (`memory` tool, `~/.langrobo/memory.db`) — survives reboots | built; tested end to end on the Mac's Gemma |
-| ⏳ | **Mac speed-up** (MTP drafter, `--swa-full`, `--metrics`) | written up: MAC_MINI_TASKS.md Task 3 + 5 — owner applies |
+| ❌ | **Mac speed-up** (MTP drafter) | measured 2026-12-22 and dropped: 0.1-0.8 s per reply at best (MAC_MINI_TASKS.md Task 5) |
 | ❌ | **Gemma as the ears** (§1A) | measured and rejected: Sarvam stays |
 | ⏸ | Smart-Turn, speaker-ID, errands, object map, Pocket TTS, MCP / Home Assistant | next, in §5's order |
 

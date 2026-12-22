@@ -12,8 +12,8 @@ teleop page, the RViz laptop and ssh.
 
 | machine | mDNS name | WiFi IP (DHCP unless noted) | ROS runs in | what it does |
 |---|---|---|---|---|
-| Pi 5 | `rakhi24-desktop.local` | 192.168.1.16 (fixed); cable `eth0` 10.0.0.2 | host (systemd) | brain, voice, micro-ROS agent, teleop :8091 |
-| Jetson Orin | `rakhi-jetson.local` | 192.168.1.15; cable `enP8p1s0` 10.0.0.1 | `rover` container, host network | camera, lidar, pose, slam, nvblox, nav2, VLM bridge |
+| Pi 5 | `rakhi24-desktop.local` | 192.168.1.5 (2026-12-22; was .16); cable `eth0` 10.0.0.2 | host (systemd) | brain, voice, micro-ROS agent, teleop :8091 |
+| Jetson Orin | `rakhi-jetson.local` | 192.168.1.2; cable `enP8p1s0` 10.0.0.1 | `rover` container, host network | camera, lidar, pose, slam, nvblox, nav2, VLM bridge |
 | Mac Mini | `singireddys-mac-mini.local` | moves | — (HTTP only) | llama.cpp LLM + VLM on :8080 |
 | Laptop | — (user `chotesh`) | moves (192.168.1.9 on 2026-10-18) | Isaac Sim's bundled ROS (no install) | the twin (Isaac Sim, domain 42; announces itself on `/sim/hardware`) and RViz (`./sim rviz [real]`) |
 | D555 camera | — | USB 3 to the Jetson since 2026-11-16 (was 192.168.11.55 PoE; `CAM_LINK=eth` fallback) | inside the `rover` container (librealsense over USB) | depth + IR + IMU |
@@ -123,5 +123,5 @@ curl -s http://singireddys-mac-mini.local:8080/health   # LLM up?
 | Pi 5 topics missing on the RViz laptop | expected since 2026-11-17: the Pi 5 talks ROS only on the cable (see above) |
 | Jetson lost the Pi 5 after the cable was unplugged | the Pi 5 picks cable/WiFi when each service starts: re-plug, or restart the services to fall back to WiFi |
 | everything worked, then nothing crosses machines | the WiFi AP stopped passing multicast (some do after a firmware update or on a guest network). Put all machines on the home network; the cable is the fallback |
-| `.local` names don't resolve | mDNS blocked by the AP; `fleet.sh` accepts `LANGROBO_JETSON_HOST=192.168.1.15` / `LANGROBO_LAPTOP_HOST=...` overrides |
+| `.local` names don't resolve | mDNS blocked by the AP; `fleet.sh` accepts `LANGROBO_JETSON_HOST=192.168.1.2` / `LANGROBO_LAPTOP_HOST=...` overrides |
 | the laptop drops off | suspend / WiFi power-save on the laptop — disable both |

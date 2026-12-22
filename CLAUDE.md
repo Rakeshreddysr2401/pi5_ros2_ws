@@ -291,7 +291,8 @@ that moves wheels).
 
 - `src/langrobo_ros/config/agent_params.yaml` — LLM provider/model
   (ROS params). KV slots are in `registry.py`; named places only come from
-  `save_location` (no configured defaults — odom restarts at every boot)
+  `save_location` (no configured defaults; they last while the
+  same house map is resumed — docs/PLACES_AND_THINGS.md)
 - `.env` (validated fail-fast at startup) — keys + LANGROBO_* service settings;
   full table in OPERATIONS.md; template in example.env
 - Robot state lives in `~/.langrobo/` (locations.json, telegram_offset,

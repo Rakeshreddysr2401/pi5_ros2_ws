@@ -1,5 +1,15 @@
 # TODO — pending on-device work
 
+## 2026-12-22 — named places (live, branch `kino_0.7.0_agents`)
+
+"Save this location as the hall" / "go to the dining table": [PLACES_AND_THINGS.md](PLACES_AND_THINGS.md).
+
+- Try the second round of fixes by voice, and drive to a saved thing (camera depth must be back first).
+- Repeat the full `scripts/agents_eval.py` run (62/63 on 2026-12-13, before these prompt changes).
+- "current location" in `locations.json` is a leftover, the same spot as "ajay hall".
+- **Owner:** reserve the Pi / Jetson / Mac addresses in the router; close PyCharm and Chrome on the Mac
+  while KINO runs.
+
 ## 2026-11-21 — frame memory (live, branch `kino_0.3.0_frame-memory`)
 
 "Where is X?" / "go near X" over everything the robot saw (EmbeddingGemma 2 on the Mac): built, tested on
@@ -152,8 +162,8 @@ cable (retested clean 2026-10-07), `--swa-full` (cannot fit the 16 GB Mac; the
 per-slot cache PASSES and `LANGROBO_WARM_ALL=1` is on), the discovery server
 (removed from the repo 2026-10-18), the `Todo.md`/`TODO.md` case clash.
 
-- **Mac Mini:** give the Pi ssh to it (MAC_MINI_TASKS.md Task 1), then
-  speculative decoding with Gemma 4's draft model (Task 5) and `--metrics`.
+- **Mac Mini:** give the Pi ssh to it (MAC_MINI_TASKS.md Task 1). Speculative
+  decoding (Task 5) was tested 2026-12-22 and dropped.
 - **Pi 5:** re-run `./scripts/install_systemd.sh` once (retires the old
   `langrobo-discovery` unit), then `sudo systemctl restart langrobo-brain`.
 - **Change the Pi 5 sudo password** (it was typed into a chat on 2026-09-26).

@@ -10,6 +10,7 @@ Code comments name these files without a path ("see OPERATIONS.md"): they are al
 | [HOW_IT_WORKS.md](HOW_IT_WORKS.md) | end-to-end walkthrough: start here |
 | [ARCHITECTURE_LLD.md](ARCHITECTURE_LLD.md) | every file, the turn lifecycle, where the latency goes |
 | [OPERATIONS.md](OPERATIONS.md) | deploy, systemd, health API, troubleshooting |
+| [PLACES_AND_THINGS.md](PLACES_AND_THINGS.md) | save a place or a thing by name, and go back to it |
 | [NETWORKING.md](NETWORKING.md) | how the machines find each other |
 | [TELEGRAM.md](TELEGRAM.md) | chat with the robot from a phone |
 | [TODO.md](TODO.md) | open items |
