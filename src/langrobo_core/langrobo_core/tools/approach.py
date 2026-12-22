@@ -1354,4 +1354,4 @@ def list_saved_locations() -> str:
     known = _bridge.get().get_known_locations()
     if not known:
         return "No locations saved yet. Stand me somewhere and say 'save this location as ...'."
-    return "I can go to: " + ", ".join(sorted(known.keys())) + "."
+    return "I can go to: " + ", ".join(sorted(k.replace("_", " ") for k in known)) + "."

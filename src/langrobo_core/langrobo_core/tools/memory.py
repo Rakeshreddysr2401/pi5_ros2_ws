@@ -34,7 +34,8 @@ def memory(action: Literal["remember", "recall", "forget"], text: str, always: b
     9 pm"). recall: search it ("what does Amma drink?") before saying you don't
     know something personal. forget: delete a fact that is wrong or changed
     (then remember the new one). Not for where a thing in front of the robot is
-    ("remember the blue bottle"): handover to navigate, which measures and saves it.
+    ("remember the blue bottle"), nor for a place ("this is the hall, save it"):
+    handover to navigate, which measures and saves it.
     always=True with remember: one of the few facts needed in EVERY conversation --
     the city the household lives in, people's names and relations, their language;
     those are then shown to you on every turn under HOUSEHOLD."""

@@ -201,6 +201,12 @@ _SPECS: tuple[AgentSpec, ...] = (
             # remember_object (2026-11-16): where a THING in front of it is, to go to later
             "remember the blue bottle", "remember this bottle", "remember where my bag is",
             "this is the dining table remember it", "remember this chair",
+            # naming a place (2026-12-22): "this is the hall, save it" reached chat, which
+            # wrote a NOTE ("the current location is the hall") nobody can drive to
+            "this is the kitchen save it", "save this place as the kitchen",
+            "this is the balcony remember this place", "remember this location as the office",
+            "save the location of the fridge", "save the washing machine location",
+            "which places do you know", "what locations did you save",
             "go back 50 centimetres", "rotate 180 degrees", "come here",
             "go near the chair", "can you go near to the bottle", "drive to the door",
             "turn right a little", "go back to where you started", "move back a bit",

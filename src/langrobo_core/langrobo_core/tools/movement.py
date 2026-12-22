@@ -717,6 +717,30 @@ def blocked_by_manual() -> str | None:
     return _MANUAL_REFUSAL if teleop_is_manual() is True else None
 
 
+_PLACE_LEAD = {"the", "a", "an", "my", "our", "this", "that"}
+
+
+def place_key(name: str) -> str:
+    """One key per place however it is said: "the Dining Table", "dining_table" and
+    "dining-table." are all dining_table. save_location stored underscores while
+    navigate_to_pose looked up the spoken words, so "dining table" was saved and then
+    "unknown" (2026-12-22)."""
+    words = "".join(c if c.isalnum() else " " for c in (name or "").lower()).split()
+    while len(words) > 1 and words[0] in _PLACE_LEAD:
+        words = words[1:]
+    return "_".join(words)
+
+
+def _seen_as_object(bridge, name: str) -> bool:
+    """Is there a THING of that name in object memory (remember_object, photos)?"""
+    from ..services import object_memory
+    try:
+        return bool(object_memory.recall(name, bridge.get_origin_epoch()))
+    except Exception as e:                                  # noqa: BLE001 - only a hint
+        logger.warning("navigate_to_pose: object memory lookup failed: %s", e)
+        return False
+
+
 @tool
 def navigate_to_pose(location: str,
                      state: Annotated[dict, InjectedState],
@@ -744,13 +768,20 @@ def navigate_to_pose(location: str,
     ensure_head_centred(bridge)   # a panned head skews Nav2's start pose
 
     known = bridge.get_known_locations()
-    loc = location.lower().strip()
+    key = place_key(location)
+    loc = next((k for k in known if place_key(k) == key), None) if key else None
 
-    if loc not in known:
+    if loc is None:
+        if key and _seen_as_object(bridge, location):
+            # "Go to the dining table" after "remember the dining table": the model picks
+            # this tool as often as approach (measured 2026-12-22). Same request, so go.
+            from .approach import approach_described_object      # approach imports this module
+            return approach_described_object.func(description=location, state=state, then=then)
         if not known:
             return (f"I don't know where '{location}' is: no places are saved yet. "
-                    f"Drive me there and say 'save this location as {loc}'.")
-        return f"Unknown location '{location}'. Available: {', '.join(known.keys())}"
+                    f"Drive me there and say 'save this place as {location}'.")
+        return (f"Unknown location '{location}'. Available: "
+                f"{', '.join(k.replace('_', ' ') for k in known)}")
 
     remember_requester(state, then)
 
@@ -763,17 +794,16 @@ def navigate_to_pose(location: str,
 @tool
 def save_location(name: str,
                   state: Annotated[dict | None, InjectedState] = None) -> str:
-    """Save the robot's CURRENT position under a name, so the user can send the
-    robot back later with navigate_to_pose(name). Use when the user says
-    "remember this spot as X", "save this location as the charging dock", etc.
+    """Save where the ROBOT is standing now under a name, so the user can send it
+    back later with navigate_to_pose(name). Use for rooms and spots: "this is the
+    hall, save it", "remember this spot as X", "save this location as the
+    charging dock". (For a THING it can see, like a TV unit, use remember_object.)
 
-    A spot lasts until the robot's position tracking restarts (then
-    list_saved_locations stops naming it and it must be saved again).
+    The result says whether the spot also survives a restart.
 
-    name: short lowercase identifier, e.g. 'table_5' or 'charging_dock'."""
-    # Saved spots are odom-frame: a container restart, a re-run of the pose
-    # layer or a cuVSLAM divergence recovery starts a fresh origin and silently
-    # retires every spot saved before it.
+    name: the place's name, e.g. 'hall' or 'charging dock'."""
+    # A spot is kept in odom AND, when the Jetson has announced the saved house
+    # map (/home/room), in that map: the second one is what survives a restart.
     refusal = blocked_by_role(state)      # it changes where the robot can be sent
     if refusal:
         return refusal
@@ -784,10 +814,16 @@ def save_location(name: str,
         return ("I can't determine my position right now — localisation isn't "
                 "giving me a fix, so I can't save this spot.")
     x, y, yaw = pose
-    key = name.lower().strip().replace(" ", "_")
-    bridge.add_known_location(key, round(x, 2), round(y, 2), round(yaw, 1))
-    return (f"Saved my current position ({x:.2f}, {y:.2f}, facing {yaw:.0f}°) as "
-            f"'{key}'. Say the word and I can navigate back to it anytime.")
+    key = place_key(name)
+    if not key:
+        return "Ask what to call this place."
+    lasts = bridge.add_known_location(key, round(x, 2), round(y, 2), round(yaw, 1))
+    said = key.replace("_", " ")
+    if lasts is False:
+        return (f"Saved where I am standing as '{said}', but only until my next restart: "
+                f"I have no saved house map yet to keep it in. Tell the user that.")
+    return (f"Saved where I am standing as '{said}'. I can go back to it anytime, also "
+            f"after a restart.")
 
 
 # The mono visual-servoing approach (navigate_to_visible_object) lived here.

@@ -98,3 +98,8 @@ def test_object_memory_gets_the_room_and_the_map_frame(tmp_path):
     assert s._memory_home() == {"room": "35b7c60b9a1b", "map_in_odom": (0.5, -1.0, 30.0)}
     s._tf_pose = lambda parent, child: None
     assert s._memory_home() is None, "map -> odom not known yet"
+
+
+def test_saving_says_whether_the_place_will_survive_a_restart(tmp_path):
+    assert bridge(tmp_path, 1, "r1", (0.0, 0.0, 0.0)).add_known_location("hall", 1.0, 0.0, 0.0) is True
+    assert bridge(tmp_path, 1, None, (0.0, 0.0, 0.0)).add_known_location("hall", 1.0, 0.0, 0.0) is False

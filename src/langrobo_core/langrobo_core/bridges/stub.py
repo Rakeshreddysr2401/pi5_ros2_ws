@@ -88,6 +88,7 @@ class StubBridge:
 
     def add_known_location(self, name, x, y, yaw_deg):
         self._known_locations[name] = (x, y, yaw_deg)
+        return True
 
     def get_known_locations(self) -> dict:
         return self._known_locations

@@ -518,12 +518,12 @@ class ROS2Bridge:
                                       1 - 2 * (q.y * q.y + q.z * q.z)))
         return (t.transform.translation.x, t.transform.translation.y, yaw)
 
-    def add_known_location(self, name: str, x: float, y: float, yaw_deg: float) -> None:
-        """Add/overwrite a named location for THIS odom session, and persist it
-        to disk stamped with the current origin_epoch. It will only be served
-        again after a restart (or a mid-session pose reset) if that same
-        origin is still the live one -- see _rebuild_known_locations. Usable
-        immediately either way, for the rest of the current session."""
+    def add_known_location(self, name: str, x: float, y: float, yaw_deg: float) -> bool:
+        """Add/overwrite a named location and persist it to disk, stamped with the
+        current origin_epoch and, when the saved room is known, with the same spot
+        in that room's map. True = it has the map spot, so it comes back after a
+        restart in the same room (get_known_locations); False = it lasts only as
+        long as this odom origin."""
         self._known_locations[name] = (x, y, yaw_deg)
         home = None
         if self._room:
@@ -540,6 +540,7 @@ class ROS2Bridge:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self._locations_file)
+        return home is not None
 
     # ── Camera pan/tilt (ESP32 dual servo + Jetson TF mirror) ─────────────
 

@@ -77,7 +77,7 @@ def first_step(resp):
     return ("silent" if txt.strip(".").lower() in ("[silent]", "") else "text"), txt
 
 
-def call(name, **want):
+def call(name, /, **want):
     """First step is tool `name`; each kwarg is a value or a predicate on that arg."""
     def check(resp):
         if not resp.tool_calls or resp.tool_calls[0]["name"] != name:
@@ -285,6 +285,25 @@ def cases():
         robot_said("Hey, can you play some song for me?", "What kind of music or specific song would you like me to play?"))
     add("context", "Me", either(call("send_telegram_photo"), lambda r: first_step(r)[0] == "handover:local_agent"),
         robot_said("I want you to send a photo to my telegram", "Who should I send the photo to?"))
+    # places and things to go back to (owner, 2026-12-22): a room is where the ROBOT
+    # stands (save_location), a TV unit is a THING in view (remember_object)
+    to_nav = lambda r: first_step(r)[0] == "handover:navigate"
+    has = lambda w: (lambda v: w in (v or "").lower().replace("_", " "))
+    for text, check in (
+            ("This is the hall, save it", call("save_location", name=has("hall"))),
+            ("Save this place as the hall", call("save_location", name=has("hall"))),
+            ("Save the location of the TV unit", call("remember_object", description=has("tv"))),
+            ("This is the dining table, remember it", call("remember_object", description=has("dining table"))),
+            ("Save the dining table location", call("remember_object", description=has("dining table"))),
+            ("Go to the hall", call("navigate_to_pose", location=has("hall"))),
+            ("Go to the TV unit", either(call("approach_described_object", description=has("tv")),
+                                         call("navigate_to_pose", location=has("tv")))),
+            ("Go to the dining table", either(call("approach_described_object", description=has("dining table")),
+                                              call("navigate_to_pose", location=has("dining table")))),
+            ("Which places have you saved?", call("list_saved_locations"))):
+        add("places", text, check, entry="navigate")
+        add("places-chat", text, to_nav, entry="chat")     # not picked by the router: chat hands over
+
     add("context", "Yes", either(call("approach_described_object"), call("find_object"), lambda r: first_step(r)[0] == "handover:navigate"),
         robot_said("Is my bottle nearby?", "I haven't seen your bottle before. Would you like me to go and look for it?"))
     add("context", "No", says(avoid=CONFUSED, max_chars=160),
