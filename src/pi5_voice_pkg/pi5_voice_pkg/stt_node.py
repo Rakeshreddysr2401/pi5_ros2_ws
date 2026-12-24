@@ -385,6 +385,7 @@ class STTNode(Node):
         self._follow_ups = 0           # unnamed turns since the last named one
         self._answers = 0              # answers to robot questions past the limit
         self._wake_turn_pending = False  # acoustic: wake word fired, its command not heard yet
+        self._wake_heard = True          # words understood (or the user told) since the wake
         self._after_fire = False         # first utterance after a fire, before any cue
         # The last 2.5 s before every wake-word fire is saved (logs/wake/clips/*-wake-fire.wav):
         # false wakes cannot be fixed without hearing what fired them, and they are the
@@ -631,6 +632,16 @@ class STTNode(Node):
                 self._voiced_frames = 1
             elif self._acoustic and time.monotonic() > self._awake_until:
                 # follow-up window elapsed with no new speech → back to sleep
+                if not self._wake_heard:
+                    # Woken, then not one word understood: too far away or too quiet.
+                    # Live 2026-12-24: three wakes, commands 6-40x quieter than usual,
+                    # and the robot went to sleep without a word. Said once per wake,
+                    # then listen for one more window.
+                    self._wake_heard = True
+                    self._awake_until = time.monotonic() + self._follow_up_s
+                    self.get_logger().info('woken but heard no command -- asking to come closer')
+                    self._cue_pub.publish(String(data='too_quiet'))
+                    return
                 self._awake = False
                 self._listening_pub.publish(Bool(data=False))
                 self._cue.cancel()
@@ -673,6 +684,7 @@ class STTNode(Node):
         self._voiced_frames = 0
         self._follow_ups = 0
         self._wake_turn_pending = True     # the next sentence is THE command
+        self._wake_heard = False           # no words understood since this wake
         self._after_fire = True            # next utterance may be only the name's tail
         self._cue.on_wake(time.monotonic())
         score = float(getattr(self._wake, 'last_score', 0.0))
@@ -879,10 +891,12 @@ class STTNode(Node):
                     and speech_seconds(pcm) >= SECOND_OPINION_MIN_S):
                 # Say so, as Alexa does, instead of going quiet; keep listening.
                 self.get_logger().info('nothing understood after the wake word -- asking to repeat')
+                self._wake_heard = True          # told: not again at the end of the window
                 self._cue_pub.publish(String(data='sorry'))
                 self._awake_until = time.monotonic() + self._follow_up_s
             return
 
+        self._wake_heard = True
         low = text.lower()
         if self._is_stop_command(low):
             self.get_logger().info(f'stop word heard: {text!r}')

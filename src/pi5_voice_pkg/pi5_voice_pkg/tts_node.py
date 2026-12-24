@@ -137,6 +137,8 @@ class TTSNode(Node):
         self.declare_parameter('cue_wait_text', 'One moment')
         # Said when nothing was understood right after "Hey Kino" (stt_node).
         self.declare_parameter('cue_sorry_text', 'Sorry, say that again?')
+        # Said when it was woken but heard no words before the window closed (stt_node).
+        self.declare_parameter('cue_too_quiet_text', "Sorry, I couldn't hear you. Please come closer.")
         self.declare_parameter('cue_enabled', True)
         # An inaudible noise floor kept playing so the speaker never sleeps
         # (dBFS; 0 = off). See _start_keepalive.
@@ -303,7 +305,8 @@ class TTSNode(Node):
         self._q.put(msg.data)
 
     CUE_DEFAULTS = {'cue_text': 'Yes boss', 'cue_wait_text': 'One moment',
-                    'cue_sorry_text': 'Sorry, say that again?'}
+                    'cue_sorry_text': 'Sorry, say that again?',
+                    'cue_too_quiet_text': "Sorry, I couldn't hear you. Please come closer."}
 
     def _english_cue_text(self, param: str) -> str:
         return self.CUE_DEFAULTS.get(param, '')
@@ -320,7 +323,7 @@ class TTSNode(Node):
             provider = self._build_provider(name or self._provider.name, params)
 
         for key, param in (('wake', 'cue_text'), ('wait', 'cue_wait_text'),
-                           ('sorry', 'cue_sorry_text')):
+                           ('sorry', 'cue_sorry_text'), ('too_quiet', 'cue_too_quiet_text')):
             text = (self.get_parameter(param).value or '').strip()
             if not text or (key == 'wake' and self._wake_chime):
                 continue
