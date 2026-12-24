@@ -62,6 +62,32 @@ def motion_clarification(msgs) -> str:
 
 
 
+# "I am looking for it", "I'll go there": a claim of acting, false without a tool call.
+_CLAIMS_ACTION = re.compile(
+    r"\b(i am|i'm|i will|i'll|i have|i've|let me)\b(?! (sorry|not sure|afraid))[^.?!]*"
+    r"\b(go|going|mov\w+|turn\w*|look\w*|search\w*|driv\w+|head\w*|find\w*|found|follow\w*|"
+    r"approach\w*|start\w*|stop\w*|on my way|arrived|there)\b", re.IGNORECASE)
+
+
+def honest_question(text) -> bool:
+    """The model asked back in its own words and claimed nothing: "Do you mean go to the
+    door?". Better than the stock question (2026-12-24: "10 bottle" got "tell me the
+    direction and distance" instead of "could you say that again?"). Pure."""
+    text = str(text or "").strip()
+    return text.endswith("?") and len(text) <= 200 and not _CLAIMS_ACTION.search(text)
+
+
+def wants_movement(query: str) -> bool:
+    """Do the user's words, or their meaning, ask the robot to move? The words miss "find a
+    bottle" (2026-12-24); the intent model, trained on examples, does not."""
+    from ..graph import build
+    query = query or ""
+    if "[SYSTEM]" in query:
+        return False
+    return bool(build._MOTION_REQUEST.search(query)
+                or build._intent_nearest(build._PREFIX_TAG.sub("", query)) == "navigate")
+
+
 _NO_TOOL_NUDGE = (
     "[Note] That reply called no tool, so nothing has happened. Treat the user's "
     "last message as a new request, even if it repeats an earlier one: call the "
@@ -231,19 +257,25 @@ def build_agent(spec: AgentSpec):
             # motion backstop test): a nudge to "call the tool now" after
             # "thanks" could push the model into moving. A question is already
             # a clarification: only a statement is retried.
-            from ..graph.build import _MOTION_REQUEST
             from ..graph.handover_resolver import last_user_query
             retry = None
-            if (_MOTION_REQUEST.search(last_user_query(state) or "")
-                    and not str(response.content).rstrip().endswith("?")):
+            if (not str(response.content).rstrip().endswith("?")
+                    and wants_movement(last_user_query(state))):
                 logger.warning("tool-free navigation reply -- retrying once with a nudge")
                 retry = safe_invoke(llm, msgs + [response, SystemMessage(content=_NO_TOOL_NUDGE)],
                                     logger, agent=spec.name, allow_streaming=False)
             if retry is not None and retry.tool_calls:
                 response = retry
             else:
-                logger.warning("tool-free navigation reply replaced with clarification")
-                response = response.model_copy(update={"content": motion_clarification(msgs)})
+                asked = motion_clarification(msgs)
+                own = next((r for r in (retry, response) if r is not None
+                            and honest_question(r.content)), None)
+                if own is not None and asked == _MOTION_CLARIFICATION:
+                    response = own          # its own question fits what was said
+                else:
+                    logger.warning("tool-free navigation reply replaced with clarification: %r",
+                                   str(response.content)[:120])
+                    response = response.model_copy(update={"content": asked})
         return {"messages": [response], "active_agent": spec.name}
 
     node.__name__ = f"{spec.name}_node"

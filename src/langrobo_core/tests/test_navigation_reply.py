@@ -88,7 +88,8 @@ def test_first_navigation_call_prevents_the_thinking_loop(monkeypatch):
     out = node({"messages": [HumanMessage("Started")]})
     assert {"streaming": False, "ban_thinking": True} in asked
     assert fake.calls == [False]
-    assert out["messages"][0].content == factory._MOTION_CLARIFICATION
+    # its own question, without the marker (2026-12-24: kept instead of the stock one)
+    assert out["messages"][0].content == "Could you repeat the complete request?"
 
 
 def test_a_repeated_command_answered_in_prose_is_retried_into_a_tool_call(monkeypatch):
