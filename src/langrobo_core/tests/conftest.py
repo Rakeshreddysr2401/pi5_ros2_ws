@@ -64,3 +64,7 @@ def _no_live_frame_memory(request, monkeypatch):
         return
     from langrobo_core.tools import frame_memory
     monkeypatch.setattr(frame_memory, "ENABLED", False)
+    # The tests of the frame-memory way switch it on by ENABLED; the "photos" way (the demo
+    # default) has its own: test_go_near_photos_way.py.
+    from langrobo_core.tools import approach
+    monkeypatch.setattr(approach, "_GO_NEAR_FRAMES", True)

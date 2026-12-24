@@ -246,6 +246,19 @@ def _trail(step: str, description: str, frame: bytes | None = None,
         logger.debug("find trail failed: %s", e)
 
 
+# ── Which way of finding "go near X" uses (demo branch, 2026-12-24, the owner's choice) ──
+#   photos  Gemma looks at each photo; then this session's photos; then object memory
+#           (how it was before 2026-11-21)
+#   frames  the frame memory: every keyframe searched on the Mac by embedding, and its
+#           checked chain on every photo
+# "Where is X?" (last_seen) uses the frame memory either way.
+_GO_NEAR_FRAMES = os.environ.get("LANGROBO_GO_NEAR", "photos").strip().lower() == "frames"
+
+
+def _use_frames() -> bool:
+    return _GO_NEAR_FRAMES and _frame_memory.ENABLED
+
+
 def _locate(frame: bytes, description: str, step: str, check: tuple | None = None,
             nears: list | None = None) -> tuple | None:
     """_vlm_locate, with the find trail. check = (bridge, capture, avoid): measure
@@ -260,11 +273,16 @@ def _locate(frame: bytes, description: str, step: str, check: tuple | None = Non
     checked_by_chain = False
     try:
         near = []
-        uv = _frame_memory.check_photo(frame, description, near=near)
-        checked_by_chain = True
+        if _GO_NEAR_FRAMES:
+            uv = _frame_memory.check_photo(frame, description, near=near)
+            checked_by_chain = True
+        else:
+            uv = _vlm_locate(frame, description)
         if nears is not None and check is not None:
             nears.extend((m, box, frame, check[1]) for box, m in near)
     except Exception as e:
+        if not _GO_NEAR_FRAMES:
+            raise                               # the old look itself failed: the caller reports it
         logger.info("find: checked look unavailable (%s), looking the old way", e)
         uv = _vlm_locate(frame, description)
     why = None
@@ -989,7 +1007,7 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
     # with the thing in plain view). ~1.5 s when it is not there. Only with the Mac's
     # checked finder: the old look is too slow and too easily fooled for an extra one.
     looked_ahead = False
-    if not retry and _frame_memory.ENABLED:
+    if not retry and _use_frames():
         frame, capture = _capture(bridge)
         if frame is not None:
             looked_ahead = True
@@ -1005,7 +1023,7 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
     # steps follow (face it or drive to a viewpoint, and LOOK before going near). Measured on the owner's
     # room: every accepted box on the right thing, 0/8 absent things "found".
     from_frames, _fm_raw = None, None
-    if not retry and uv is None:
+    if not retry and uv is None and _GO_NEAR_FRAMES:
         last_seen, _fm_raw = _frame_memory.sighting(bridge, description)
         from_frames = last_seen
     # The session's photos, by Gemma: only when the frame memory could not be asked. It holds
