@@ -76,3 +76,281 @@
 20	Hey Kino turn
 20	Hi Kino what
 20	Hi Kino how
+# ── Things in the house, and the ways to ask for them (2026-12-24: "bottle" was heard as
+# "body" and "10 bottle", "helmet" as "album"). General phrases, not the test sentences.
+40	helmet
+40	find the helmet
+30	find a helmet
+30	can you find the helmet
+40	go near the helmet
+30	go near to the helmet
+30	go to the helmet
+20	look for the helmet
+20	search for my helmet
+20	where is the helmet
+20	where is my helmet
+40	bottle
+40	find the bottle
+30	find a bottle
+30	can you find the bottle
+40	go near the bottle
+30	go near to the bottle
+30	go to the bottle
+20	look for the bottle
+20	search for my bottle
+20	where is the bottle
+20	where is my bottle
+40	water bottle
+40	find the water bottle
+30	find a water bottle
+30	can you find the water bottle
+40	go near the water bottle
+30	go near to the water bottle
+30	go to the water bottle
+20	look for the water bottle
+20	search for my water bottle
+20	where is the water bottle
+20	where is my water bottle
+40	spray bottle
+40	find the spray bottle
+30	find a spray bottle
+30	can you find the spray bottle
+40	go near the spray bottle
+30	go near to the spray bottle
+30	go to the spray bottle
+20	look for the spray bottle
+20	search for my spray bottle
+20	where is the spray bottle
+20	where is my spray bottle
+40	Colin bottle
+40	find the Colin bottle
+30	find a Colin bottle
+30	can you find the Colin bottle
+40	go near the Colin bottle
+30	go near to the Colin bottle
+30	go to the Colin bottle
+20	look for the Colin bottle
+20	search for my Colin bottle
+20	where is the Colin bottle
+20	where is my Colin bottle
+40	Colin spray
+40	find the Colin spray
+30	find a Colin spray
+30	can you find the Colin spray
+40	go near the Colin spray
+30	go near to the Colin spray
+30	go to the Colin spray
+20	look for the Colin spray
+20	search for my Colin spray
+20	where is the Colin spray
+20	where is my Colin spray
+40	laptop
+40	find the laptop
+30	find a laptop
+30	can you find the laptop
+40	go near the laptop
+30	go near to the laptop
+30	go to the laptop
+20	look for the laptop
+20	search for my laptop
+20	where is the laptop
+20	where is my laptop
+40	door
+40	find the door
+30	find a door
+30	can you find the door
+40	go near the door
+30	go near to the door
+30	go to the door
+20	look for the door
+20	search for my door
+20	where is the door
+20	where is my door
+40	bag
+40	find the bag
+30	find a bag
+30	can you find the bag
+40	go near the bag
+30	go near to the bag
+30	go to the bag
+20	look for the bag
+20	search for my bag
+20	where is the bag
+20	where is my bag
+40	chair
+40	find the chair
+30	find a chair
+30	can you find the chair
+40	go near the chair
+30	go near to the chair
+30	go to the chair
+20	look for the chair
+20	search for my chair
+20	where is the chair
+20	where is my chair
+40	table
+40	find the table
+30	find a table
+30	can you find the table
+40	go near the table
+30	go near to the table
+30	go to the table
+20	look for the table
+20	search for my table
+20	where is the table
+20	where is my table
+40	bed
+40	find the bed
+30	find a bed
+30	can you find the bed
+40	go near the bed
+30	go near to the bed
+30	go to the bed
+20	look for the bed
+20	search for my bed
+20	where is the bed
+20	where is my bed
+40	cupboard
+40	find the cupboard
+30	find a cupboard
+30	can you find the cupboard
+40	go near the cupboard
+30	go near to the cupboard
+30	go to the cupboard
+20	look for the cupboard
+20	search for my cupboard
+20	where is the cupboard
+20	where is my cupboard
+40	box
+40	find the box
+30	find a box
+30	can you find the box
+40	go near the box
+30	go near to the box
+30	go to the box
+20	look for the box
+20	search for my box
+20	where is the box
+20	where is my box
+40	bucket
+40	find the bucket
+30	find a bucket
+30	can you find the bucket
+40	go near the bucket
+30	go near to the bucket
+30	go to the bucket
+20	look for the bucket
+20	search for my bucket
+20	where is the bucket
+20	where is my bucket
+40	phone
+40	find the phone
+30	find a phone
+30	can you find the phone
+40	go near the phone
+30	go near to the phone
+30	go to the phone
+20	look for the phone
+20	search for my phone
+20	where is the phone
+20	where is my phone
+40	charger
+40	find the charger
+30	find a charger
+30	can you find the charger
+40	go near the charger
+30	go near to the charger
+30	go to the charger
+20	look for the charger
+20	search for my charger
+20	where is the charger
+20	where is my charger
+40	remote
+40	find the remote
+30	find a remote
+30	can you find the remote
+40	go near the remote
+30	go near to the remote
+30	go to the remote
+20	look for the remote
+20	search for my remote
+20	where is the remote
+20	where is my remote
+40	keys
+40	find the keys
+30	find a keys
+30	can you find the keys
+40	go near the keys
+30	go near to the keys
+30	go to the keys
+20	look for the keys
+20	search for my keys
+20	where is the keys
+20	where is my keys
+40	shoes
+40	find the shoes
+30	find a shoes
+30	can you find the shoes
+40	go near the shoes
+30	go near to the shoes
+30	go to the shoes
+20	look for the shoes
+20	search for my shoes
+20	where is the shoes
+20	where is my shoes
+40	earphones
+40	find the earphones
+30	find a earphones
+30	can you find the earphones
+40	go near the earphones
+30	go near to the earphones
+30	go to the earphones
+20	look for the earphones
+20	search for my earphones
+20	where is the earphones
+20	where is my earphones
+40	speaker
+40	find the speaker
+30	find a speaker
+30	can you find the speaker
+40	go near the speaker
+30	go near to the speaker
+30	go to the speaker
+20	look for the speaker
+20	search for my speaker
+20	where is the speaker
+20	where is my speaker
+40	toy
+40	find the toy
+30	find a toy
+30	can you find the toy
+40	go near the toy
+30	go near to the toy
+30	go to the toy
+20	look for the toy
+20	search for my toy
+20	where is the toy
+20	where is my toy
+40	TV
+40	find the TV
+30	find a TV
+30	can you find the TV
+40	go near the TV
+30	go near to the TV
+30	go to the TV
+20	look for the TV
+20	search for my TV
+20	where is the TV
+20	where is my TV
+60	and go to it
+60	go to it
+60	go near it
+60	go near to it
+50	and go near to it
+50	come near me
+50	by rotating
+50	by turning around
+40	go near
+40	go near to
+50	follow me
+40	look around
