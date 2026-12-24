@@ -69,6 +69,21 @@ _SEARCH_STEP_DEG = 45.0
 _SEARCH_SPOTS = int(os.environ.get("LANGROBO_SEARCH_SPOTS", "3"))
 
 
+# A sighting this old, in the same part of the house, is not driven to blind (2026-12-24): "go near the
+# laptop" drove 3.9 m at a 33 h old sighting, fought a blocked way for 203 s, and the laptop was 0.9 m
+# from where it had started. Things move: look around HERE first (~40 s), then go to the old spot.
+# Farther than this it is likely another room: go there first, as before.
+_OLD_SIGHTING_S = float(os.environ.get("LANGROBO_OLD_SIGHTING_S", "3600"))
+_LOOK_HERE_FIRST_M = 5.0
+_MOVED_FOR_SURE_M = 0.8
+
+
+def check_leg_timeout(dist_m: float | None) -> float:
+    """Seconds a drive that only goes to CHECK a spot may take: 45 + 15 per metre
+    (3 m = 90 s), at most reach's own 240. The search goes on from here instead. Pure."""
+    return min(240.0, 45.0 + 15.0 * max(0.0, dist_m or 0.0))
+
+
 def compute_standoff_goal(rx: float, ry: float, ox: float, oy: float,
                           standoff: float) -> tuple:
     """Nav2 goal (gx, gy, yaw_deg) that parks `standoff` metres short of the
@@ -231,18 +246,24 @@ def _trail(step: str, description: str, frame: bytes | None = None,
         logger.debug("find trail failed: %s", e)
 
 
-def _locate(frame: bytes, description: str, step: str, check: tuple | None = None) -> tuple | None:
+def _locate(frame: bytes, description: str, step: str, check: tuple | None = None,
+            nears: list | None = None) -> tuple | None:
     """_vlm_locate, with the find trail. check = (bridge, capture, avoid): measure
     a find at once and drop it if it cannot be the thing (_implausible) -- the
-    search then goes on to its next view instead of driving to it."""
+    search then goes on to its next view instead of driving to it.
+    nears collects (margin, box, photo, capture) of a likely box the last check refused
+    (_one_word_wrong)."""
     # The checked chain first (frame memory's /find_in on the Mac, 2026-11-21: on the 36 labelled cases
     # 15/20 found with every box right and 0/16 made up; this Gemma-only look made up 11/16 and, live,
     # rejected a half-hidden dustbin the memory had right). Its own close-up check replaces
     # _crop_says_yes; the depth checks below still run. Mac not reachable -> the old look.
     checked_by_chain = False
     try:
-        uv = _frame_memory.check_photo(frame, description)
+        near = []
+        uv = _frame_memory.check_photo(frame, description, near=near)
         checked_by_chain = True
+        if nears is not None and check is not None:
+            nears.extend((m, box, frame, check[1]) for box, m in near)
     except Exception as e:
         logger.info("find: checked look unavailable (%s), looking the old way", e)
         uv = _vlm_locate(frame, description)
@@ -253,6 +274,51 @@ def _locate(frame: bytes, description: str, step: str, check: tuple | None = Non
     _trail(step, description, frame, None if why else uv, found=uv is not None and not why,
            at=None if uv is None else (round(uv[0]), round(uv[1])), rejected=why)
     return None if why else uv
+
+
+# ── One word wrong (2026-12-24) ───────────────────────────────────────────────
+# "the blue Colin spray bottle", heard as "the blue COLLEGE spray bottle": the finder
+# boxed the right bottle in the first photo, the close-up said no (no college on it),
+# and after a full circle "blue bottle" (simpler_words) led to another bottle. So the
+# boxes that were nearly right are asked about once more with ONE describing word left
+# out -- colours and the kind of thing stay: "blue spray bottle" is yes for the one
+# and no for the other. Only after a whole circle: right after the first look, "the water
+# bottle" minus "water" settled for the Colin with the water bottle behind the robot.
+_NEARS_ASKED = 4
+
+
+def one_word_less(description: str) -> list:
+    """The description with one describing word left out, each way. Pure."""
+    tokens = object_memory._tokens(description)
+    head = object_memory._head(tokens)
+    if not head:
+        return []
+    out = []
+    for i, t in enumerate(tokens):
+        if t in object_memory._COLOURS or t == head:
+            continue
+        words = " ".join(tokens[:i] + tokens[i + 1:])
+        if words not in out:
+            out.append(words)
+    return out[:3]
+
+
+def _one_word_wrong(bridge, description: str, nears: list, avoid) -> tuple | None:
+    """(words that fit, uv, capture) for a nearly right box, best match first, or None."""
+    variants = one_word_less(description)
+    for margin, box, frame, capture in sorted(nears, key=lambda n: -n[0])[:_NEARS_ASKED]:
+        for words in variants:
+            if bridge.motion_interrupted():
+                return None
+            if not _frame_memory.close_up(frame, box, words):
+                continue
+            uv = ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, box)
+            why = _implausible(bridge, uv, capture, words, avoid)
+            _trail("one_word_wrong", words, frame, None if why else uv, found=not why,
+                   instead_of=description, rejected=why)
+            if not why:
+                return words, uv, capture
+    return None
 
 
 # ── A find that cannot be the thing (2026-11-18) ──────────────────────────────
@@ -757,6 +823,39 @@ def _run_search(job: dict) -> None:
                   report=f"[SYSTEM] The search for {job['description']} finished: {out}{stale}")
 
 
+# ── "... in the hall" (2026-12-24) ────────────────────────────────────────────
+# "Go hall and find a small toy tree" became approach("a small toy tree in the hall"),
+# and the robot searched the bedroom it stood in. When the words end in a SAVED place,
+# that is where to look: drive there first, then search for the thing itself.
+_IN_PLACE = re.compile(r"^(.+?)[\s,]+(?:in|at|inside|from)\s+(?:(?:the|my|our|your)\s+)?([^,]+?)\s*$", re.IGNORECASE)
+_AT_PLACE_M = 2.0            # this close to the saved spot is being there
+
+
+def split_place(description: str, known: dict) -> tuple:
+    """("a small toy tree in the hall", places) -> ("a small toy tree", "ajay_hall");
+    (description, None) when it does not end in a saved place. Pure."""
+    m = _IN_PLACE.match(description.strip())
+    key = _mv.find_place(m.group(2), known) if m and known else None
+    return (m.group(1).strip(), key) if key else (description, None)
+
+
+def _go_to_place(bridge, state: dict, name: str, key: str, spot: tuple) -> str | None:
+    """Drive to the saved place the thing is said to be in. None = there, else what to say."""
+    pose = bridge.get_current_pose()
+    if pose and math.hypot(spot[0] - pose[0], spot[1] - pose[1]) <= _AT_PLACE_M:
+        return None
+    place = key.replace("_", " ")
+    _say(bridge, state, f"Going to the {place} first, to look for the {name} there.")
+    leg = bridge.reach_and_wait(round(spot[0], 2), round(spot[1], 2), round(spot[2], 1))
+    _trail("place", name, place=key, ok=leg.get("ok"), result=leg.get("result"), why=leg.get("why"))
+    if leg.get("ok"):
+        return None
+    if leg.get("result") == "interrupted":
+        return f"Stopped looking for the {name}."
+    return (f"I couldn't get to the {place} to look for the {name} "
+            f"({leg.get('why') or leg.get('result')}). I have not searched anywhere else.")
+
+
 def _approach(description: str, state: dict, then: str = "", job: dict | None = None) -> str:
     bridge = _bridge.get()
     description = description.strip()
@@ -781,144 +880,37 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
     if refusal:
         return refusal
 
+    known = bridge.get_known_locations() if not (job or {}).get("retry") else {}
+    thing, place = split_place(description, known)
+    if place and Twist is not None:
+        description, name = thing, _short_name(thing)
+        stop = _go_to_place(bridge, state, name, place, known[place])
+        if stop:
+            return stop
+
     uv, capture = None, None
     note = ""            # what the photo check found, said before the rest
     first_view = 0       # 1 = the view ahead has been checked already
     at_its_spot = False  # looking from where it was seen (so "moved?" means something)
     drove_over = ""     # said when a later step fails: the drive there DID happen
+    cut_short = None    # (why, views) when turning was blocked both ways
+    circled_here = False  # a full circle was done here already (an old sighting)
+    target = description  # what the drive and its arrival check look for
+    nears = []            # likely boxes the last check refused (_one_word_wrong)
 
-    # ── 1. The photos first: seen before -> go to where it was, THEN look ───
-    # Every photo the robot took this session is in the photo log; one
-    # question over all of them says which photo shows it and where in it,
-    # and the Jetson places it with THAT photo's depth and pose
-    # (photo_recall.ask) -- so from wherever the robot is now, its distance
-    # and direction are known. Things move, so it is a place to check, never
-    # a place to drive at blind:
-    #   a) close enough to judge from here: face it and look. There -> go.
-    #   b) not seen from here -- far away, hidden, an old photo: DRIVE to a
-    #      viewpoint in front of where it was and look there; still not
-    #      there -> search AROUND THAT SPOT (step 2 runs there).
-    # A re-search after a failed arrival check (arrival_check): the photos and
-    # memory just led to the wrong place, so straight to looking around, and
-    # never back to the spot that was checked.
-    avoid = list((job or {}).get("avoid") or [])
-    retry = bool((job or {}).get("retry"))
-    last_seen = None     # the photo-log answer
-    # 0. EVERYTHING the robot has seen (frame memory, 2026-11-21: docs/plans/FRAME_MEMORY.md): every
-    # keyframe on the Jetson, searched on the Mac (EmbeddingGemma 2 -> OWLv2 -> check -> Gemma only when
-    # unsure), placed on THAT frame's own depth and pose. Same shape as the photo answer, so the same
-    # steps follow (face it or drive to a viewpoint, and LOOK before going near). Measured on the owner's
-    # room: every accepted box on the right thing, 0/8 absent things "found".
-    from_frames = None
-    if not retry:
-        last_seen, _fm_raw = _frame_memory.sighting(bridge, description)
-        from_frames = last_seen
-    if last_seen is None:
-        try:
-            last_seen = None if retry else _recall.ask(f"where is {description}?")
-        except Exception:
-            last_seen = None # the vision model failed: the search still works
-        if not (last_seen and last_seen.get("ok") and last_seen.get("photo") is not None):
-            last_seen = None
-    # Not in the photos of this session: long-term object memory (seen hours or days
-    # ago, before a power-off; matched by meaning -- tools/memory_lookup.py). The same
-    # shape as the photo answer, so the same steps follow: face it or drive to a
-    # viewpoint, and LOOK before going near.
-    from_memory = None
-    if last_seen is None and not retry:
-        last_seen, from_memory = _from_memory(bridge, description)
-    placed = (last_seen or {}).get("placed")
-    _trail("recall", description, source="frames" if from_frames else (
-               "memory" if from_memory else ("photos" if last_seen else "none")),
-           photo=(last_seen or {}).get("photo"), dist=(last_seen or {}).get("distance_m"),
-           bearing=(last_seen or {}).get("bearing_deg"),
-           placed=None if not placed else (round(placed["x"], 2), round(placed["y"], 2)),
-           memory=None if not from_memory else from_memory.get("description"))
-    if last_seen is not None:
-        age = _recall.describe_age(last_seen["age_s"])
-        dist, bearing = last_seen.get("distance_m"), last_seen.get("bearing_deg")
-        looked_here = False
+    def nearly() -> bool:
+        """A box that fits with one word left out becomes the find."""
+        nonlocal uv, capture, target, name, note
+        hit = _one_word_wrong(bridge, description, nears, avoid) if nears else None
+        nears.clear()                       # asked once: not again for the same photos
+        if hit is None:
+            return False
+        note = f"I couldn't find a {name}, but I found a {hit[0]}, so I'm going to that. "
+        target, uv, capture = hit
+        name = target
+        return True
 
-        # a) judge from here (a direction-only answer is judged from here too)
-        if bearing is not None and (dist is None or dist <= _JUDGE_FROM_HERE_M) \
-                and (abs(bearing) <= _FACE_WITHIN_DEG or Twist is not None):
-            ok, why = _face(bridge, bearing)
-            if why == "interrupted":
-                return f"Stopped looking for the {name}."
-            if ok:
-                frame, capture = _capture(bridge)
-                if frame is None:
-                    if bridge.motion_interrupted():
-                        return f"Stopped looking for the {name}."
-                    return ("My camera feed isn't giving me a fresh image right now, "
-                            "so I can't look for it.")
-                try:
-                    uv = _locate(frame, description, "from_here", check=(bridge, capture, avoid))
-                except Exception as e:
-                    return (f"I couldn't analyse the camera image (vision model error: "
-                            f"{type(e).__name__}). Try again in a moment.")
-                looked_here = True
-                at_its_spot = uv is not None
-
-        # b) not seen from here: go to where it was, and look there
-        if uv is None and placed and Twist is not None:
-            pose = bridge.get_current_pose()
-            went = True
-            drove = dist is not None and dist > _VIEW_FROM_M + _ALREADY_THERE_M
-            if drove and pose:
-                vx, vy, vyaw = compute_standoff_goal(pose[0], pose[1], placed["x"], placed["y"],
-                                                     _VIEW_FROM_M)
-                _say(bridge, state, f"I saw the {name} over there {age}. Going to check.")
-                leg = bridge.reach_and_wait(round(vx, 2), round(vy, 2), round(vyaw, 1))
-                if leg.get("result") == "interrupted":
-                    return f"Stopped going to look for the {name}."
-                if not leg.get("ok"):
-                    went = False
-                    note = (f"I saw the {name} {age} over there, but couldn't get to that "
-                            f"spot ({leg.get('why') or leg.get('result')}), so I'm "
-                            f"searching from here. ")
-                else:
-                    drove_over = f"I drove over to where I saw the {name} {age}. "
-            at_its_spot = went
-            if went and not drove and looked_here:
-                first_view = 1          # at the viewpoint already, and just looked
-                note = (f"The {name} wasn't right where I saw it {age}, so I'm "
-                        f"looking around that spot. ")
-            elif went:
-                rel2 = object_memory.relative(placed, bridge.get_current_pose())
-                ok, why = _face(bridge, rel2[1] if rel2 else 0.0)
-                if why == "interrupted":
-                    return f"Stopped looking for the {name}."
-                frame, capture = _capture(bridge)
-                if frame is None:
-                    if bridge.motion_interrupted():
-                        return f"Stopped looking for the {name}."
-                    return ("My camera feed isn't giving me a fresh image right now, "
-                            "so I can't look for it.")
-                try:
-                    uv = _locate(frame, description, "at_its_spot", check=(bridge, capture, avoid))
-                except Exception as e:
-                    return (f"I couldn't analyse the camera image (vision model error: "
-                            f"{type(e).__name__}). Try again in a moment.")
-                if uv is None:
-                    first_view = 1
-                    note = (f"The {name} wasn't right where I saw it {age}, so I'm "
-                            f"looking around that spot. ")
-        elif uv is None and looked_here:
-            first_view = 1
-            at_its_spot = True
-            note = (f"The {name} wasn't where I saw it {age}, so I'm looking "
-                    f"around. ")
-
-    # Looked where memory put it, and it is not there: things move -- forget that
-    # sighting, so it is not offered again (the search below may find it anew).
-    if from_memory is not None and uv is None and at_its_spot:
-        try:
-            object_memory.forget(from_memory["id"], bridge.get_origin_epoch())
-        except Exception:
-            pass
-
-    # ── 2. Search: the view ahead, then exact 45 degree turns ────────────────
+    # ── The search circle (used by steps 1 and 2): the view ahead, then exact 45 degree turns ────────────────
     # Views are kept as headings relative to where the search started. Left
     # first; when a turn is refused (something in the swing -- 2026-09-27, a
     # box 0.33 m away ended the search after 2 views), the rest of the circle
@@ -968,21 +960,195 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
                 return ("My camera feed isn't giving me a fresh image right now, "
                         "so I can't look for it.", None, None, len(seen))
             try:
-                uv = _locate(frame, description, f"search{offset}", check=(bridge, capture, avoid))
+                uv = _locate(frame, description, f"search{offset}", check=(bridge, capture, avoid),
+                             nears=nears)
             except Exception as e:
                 return (f"I couldn't analyse the camera image (vision model error: "
                         f"{type(e).__name__}). Try again in a moment.", None, None, len(seen))
             seen.add(offset)
         return None, uv, capture, len(seen)
 
+    # ── 1. The photos first: seen before -> go to where it was, THEN look ───
+    # Every photo the robot took this session is in the photo log; one
+    # question over all of them says which photo shows it and where in it,
+    # and the Jetson places it with THAT photo's depth and pose
+    # (photo_recall.ask) -- so from wherever the robot is now, its distance
+    # and direction are known. Things move, so it is a place to check, never
+    # a place to drive at blind:
+    #   a) close enough to judge from here: face it and look. There -> go.
+    #   b) not seen from here -- far away, hidden, an old photo: DRIVE to a
+    #      viewpoint in front of where it was and look there; still not
+    #      there -> search AROUND THAT SPOT (step 2 runs there).
+    # A re-search after a failed arrival check (arrival_check): the photos and
+    # memory just led to the wrong place, so straight to looking around, and
+    # never back to the spot that was checked.
+    avoid = list((job or {}).get("avoid") or [])
+    retry = bool((job or {}).get("retry"))
+    last_seen = None     # the photo-log answer
+    # What is in view right now, before asking any memory (2026-12-24: 54 s of remembering
+    # with the thing in plain view). ~1.5 s when it is not there. Only with the Mac's
+    # checked finder: the old look is too slow and too easily fooled for an extra one.
+    looked_ahead = False
+    if not retry and _frame_memory.ENABLED:
+        frame, capture = _capture(bridge)
+        if frame is not None:
+            looked_ahead = True
+            try:
+                uv = _locate(frame, description, "ahead", check=(bridge, capture, avoid), nears=nears)
+            except Exception:
+                looked_ahead = False        # the steps below look again, and report it
+        elif bridge.motion_interrupted():
+            return f"Stopped looking for the {name}."
+    # 0. EVERYTHING the robot has seen (frame memory, 2026-11-21: docs/plans/FRAME_MEMORY.md): every
+    # keyframe on the Jetson, searched on the Mac (EmbeddingGemma 2 -> OWLv2 -> check -> Gemma only when
+    # unsure), placed on THAT frame's own depth and pose. Same shape as the photo answer, so the same
+    # steps follow (face it or drive to a viewpoint, and LOOK before going near). Measured on the owner's
+    # room: every accepted box on the right thing, 0/8 absent things "found".
+    from_frames, _fm_raw = None, None
+    if not retry and uv is None:
+        last_seen, _fm_raw = _frame_memory.sighting(bridge, description)
+        from_frames = last_seen
+    # The session's photos, by Gemma: only when the frame memory could not be asked. It holds
+    # the same views, checked; asked after it (2026-12-24) this took 27 s and named the Colin
+    # as the water bottle.
+    if last_seen is None and uv is None and _fm_raw is None:
+        try:
+            last_seen = None if retry else _recall.ask(f"where is {description}?")
+        except Exception:
+            last_seen = None # the vision model failed: the search still works
+        if not (last_seen and last_seen.get("ok") and last_seen.get("photo") is not None):
+            last_seen = None
+    # Not in the photos of this session: long-term object memory (seen hours or days
+    # ago, before a power-off; matched by meaning -- tools/memory_lookup.py). The same
+    # shape as the photo answer, so the same steps follow: face it or drive to a
+    # viewpoint, and LOOK before going near.
+    from_memory = None
+    if last_seen is None and not retry and uv is None:
+        last_seen, from_memory = _from_memory(bridge, description)
+    placed = (last_seen or {}).get("placed")
+    _trail("recall", description, source="frames" if from_frames else (
+               "memory" if from_memory else ("photos" if last_seen else "none")),
+           photo=(last_seen or {}).get("photo"), dist=(last_seen or {}).get("distance_m"),
+           bearing=(last_seen or {}).get("bearing_deg"),
+           placed=None if not placed else (round(placed["x"], 2), round(placed["y"], 2)),
+           memory=None if not from_memory else from_memory.get("description"))
+    if last_seen is None and looked_ahead:
+        first_view = 1                      # nothing remembered: the view ahead is done
+    if last_seen is not None:
+        age = _recall.describe_age(last_seen["age_s"])
+        dist, bearing = last_seen.get("distance_m"), last_seen.get("bearing_deg")
+        looked_here = False
+
+        # a) judge from here (a direction-only answer is judged from here too)
+        if bearing is not None and (dist is None or dist <= _JUDGE_FROM_HERE_M) \
+                and (abs(bearing) <= _FACE_WITHIN_DEG or Twist is not None):
+            ok, why = _face(bridge, bearing)
+            if why == "interrupted":
+                return f"Stopped looking for the {name}."
+            if ok:
+                frame, capture = _capture(bridge)
+                if frame is None:
+                    if bridge.motion_interrupted():
+                        return f"Stopped looking for the {name}."
+                    return ("My camera feed isn't giving me a fresh image right now, "
+                            "so I can't look for it.")
+                try:
+                    uv = _locate(frame, description, "from_here", check=(bridge, capture, avoid), nears=nears)
+                except Exception as e:
+                    return (f"I couldn't analyse the camera image (vision model error: "
+                            f"{type(e).__name__}). Try again in a moment.")
+                if uv is None and from_frames is not None and placed:
+                    uv = _same_place(bridge, description, [n for n in nears if n[3] is capture],
+                                     (placed["x"], placed["y"]))
+                looked_here = True
+                at_its_spot = uv is not None
+
+        # An old sighting in this part of the house: look around here first
+        if uv is None and not looked_here and placed and Twist is not None \
+                and last_seen["age_s"] > _OLD_SIGHTING_S and dist is not None \
+                and dist <= _LOOK_HERE_FIRST_M:
+            _trail("look_here_first", description, age_h=round(last_seen["age_s"] / 3600, 1), dist=dist)
+            note = f"I last saw the {name} {age}, so I'm looking around here first. "
+            stop, uv, found_capture, _ = circle(looked_ahead, True)
+            if stop:
+                return stop
+            note, cut_short, circled_here = "", None, True
+            if uv is not None:
+                capture = found_capture
+
+        # b) not seen from here: go to where it was, and look there
+        if uv is None and placed and Twist is not None:
+            pose = bridge.get_current_pose()
+            went = True
+            drove = dist is not None and dist > _VIEW_FROM_M + _ALREADY_THERE_M
+            if drove and pose:
+                vx, vy, vyaw = compute_standoff_goal(pose[0], pose[1], placed["x"], placed["y"],
+                                                     _VIEW_FROM_M)
+                _say(bridge, state, f"I saw the {name} over there {age}. Going to check.")
+                leg = bridge.reach_and_wait(round(vx, 2), round(vy, 2), round(vyaw, 1),
+                                            timeout=check_leg_timeout(dist))
+                if leg.get("result") == "interrupted":
+                    return f"Stopped going to look for the {name}."
+                if not leg.get("ok"):
+                    went = False
+                    note = (f"I saw the {name} {age} over there, but couldn't get to that "
+                            f"spot ({leg.get('why') or leg.get('result')}), so I'm "
+                            + ("trying other spots. " if circled_here else "searching from here. "))
+                else:
+                    circled_here = False    # somewhere new: a circle here is worth it
+                    drove_over = f"I drove over to where I saw the {name} {age}. "
+            at_its_spot = went
+            if went and not drove and looked_here:
+                first_view = 1          # at the viewpoint already, and just looked
+                note = (f"The {name} wasn't right where I saw it {age}, so I'm "
+                        f"looking around that spot. ")
+            elif went:
+                rel2 = object_memory.relative(placed, bridge.get_current_pose())
+                ok, why = _face(bridge, rel2[1] if rel2 else 0.0)
+                if why == "interrupted":
+                    return f"Stopped looking for the {name}."
+                frame, capture = _capture(bridge)
+                if frame is None:
+                    if bridge.motion_interrupted():
+                        return f"Stopped looking for the {name}."
+                    return ("My camera feed isn't giving me a fresh image right now, "
+                            "so I can't look for it.")
+                try:
+                    uv = _locate(frame, description, "at_its_spot", check=(bridge, capture, avoid), nears=nears)
+                except Exception as e:
+                    return (f"I couldn't analyse the camera image (vision model error: "
+                            f"{type(e).__name__}). Try again in a moment.")
+                if uv is None and from_frames is not None:
+                    uv = _same_place(bridge, description, [n for n in nears if n[3] is capture],
+                                     (placed["x"], placed["y"]))
+                if uv is None:
+                    first_view = 1
+                    note = (f"The {name} wasn't right where I saw it {age}, so I'm "
+                            f"looking around that spot. ")
+        elif uv is None and looked_here:
+            first_view = 1
+            at_its_spot = True
+            note = (f"The {name} wasn't where I saw it {age}, so I'm looking "
+                    f"around. ")
+
+    # Looked where memory put it, and it is not there: things move -- forget that
+    # sighting, so it is not offered again (the search below may find it anew).
+    if from_memory is not None and uv is None and at_its_spot:
+        try:
+            object_memory.forget(from_memory["id"], bridge.get_origin_epoch())
+        except Exception:
+            pass
+
+    # ── 2. Search from here ────────────────────────────────────────────────
     spots = 1
-    cut_short = None                  # (why, views) when turning was blocked both ways
-    if uv is None:
+    if uv is None and not circled_here:
         stop, uv, found_capture, _ = circle(bool(first_view), True)
         if stop:
             return stop
         if uv is not None:
             capture = found_capture
+    if uv is None:
+        nearly()
 
     # ── 3. Not around here: look from other spots in the room ──────────────
     # (owner, 2026-10-13: "go to another place and find it -- whole room
@@ -1016,8 +1182,9 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
             return stop
         if uv is not None:
             capture = found_capture
+        else:
+            nearly()
 
-    target = description                # what the drive and its arrival check look for
     if uv is None and not retry:
         found = _by_simpler_words(bridge, description, avoid)
         if found is not None:
@@ -1063,8 +1230,12 @@ def _approach(description: str, state: dict, then: str = "", job: dict | None = 
     obj = res.get("object")
     if placed and obj and at_its_spot and target == description:
         moved = math.hypot(obj["x"] - placed["x"], obj["y"] - placed["y"])
-        note = ("It's still where I saw it. " if moved <= object_memory.SAME_OBJECT_M
-                else f"It has moved about {moved:.1f} m since I last saw it. ")
+        # Two measurements of a big still thing differ by up to ~0.7 m (2026-12-24: a door
+        # "had moved about 0.7 m"): claim a move only beyond that.
+        if moved <= object_memory.SAME_OBJECT_M:
+            note = "It's still where I saw it. "
+        elif moved > _MOVED_FOR_SURE_M:
+            note = f"It has moved about {moved:.1f} m since I last saw it. "
 
     goal = res["goal"]
     try:
@@ -1195,6 +1366,27 @@ def _search_again(bridge, description: str) -> bool:
                   retry=True, avoid=list(job.get("avoid") or []) + [job["found_at"]])
     return True
 
+
+_SAME_PLACE_M = 0.4
+
+
+def _same_place(bridge, description: str, nears: list, spot: tuple) -> tuple | None:
+    """A likely box the close-up refused, standing exactly at `spot`, where a CHECKED look found
+    the thing before (the drive's find, or the frame memory's): that is the thing. (2026-12-24: in front of the water bottle, one unsure close-up
+    said no, and the robot announced it could not see it and searched again.)"""
+    if not nears:
+        return None
+    _, box, _, capture = max(nears, key=lambda n: n[0])
+    uv = ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, box)
+    res = _ground(bridge, uv, capture, description)
+    obj = (res.get("object") or {}) if res.get("ok") else {}
+    if "x" not in obj:
+        return None
+    off = math.hypot(obj["x"] - spot[0], obj["y"] - spot[1])
+    _trail("same_place", description, off_m=round(off, 2), accepted=off <= _SAME_PLACE_M)
+    return uv if off <= _SAME_PLACE_M else None
+
+
 def arrival_check(description: str) -> str:
     """Is the object really in front of the robot now that it has arrived?
     One fresh photo, asked the same "is it clearly visible?" question as the
@@ -1213,7 +1405,12 @@ def arrival_check(description: str) -> str:
         frame, capture = _capture(bridge, source="arrival")
         if frame is None:
             return ""
-        uv = _locate(frame, description, "arrival", check=(bridge, capture, ()))
+        nears = []
+        uv = _locate(frame, description, "arrival", check=(bridge, capture, ()), nears=nears)
+        if uv is None:
+            job = _job
+            if job and job.get("found_at") and (job.get("target") or job["description"]) == description:
+                uv = _same_place(bridge, description, nears, job["found_at"])
         if uv is None:
             if _search_again(bridge, description):
                 return (f" But I can't see the {name} in front of me now, so I'm "

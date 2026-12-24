@@ -95,11 +95,12 @@ def sighting(bridge, description: str) -> tuple:
 LOOK_TIMEOUT_S = float(os.environ.get('LANGROBO_FRAME_MEMORY_LOOK_TIMEOUT_S', '30'))
 
 
-def check_photo(jpeg: bytes, description: str):
+def check_photo(jpeg: bytes, description: str, near: list | None = None):
     """Is `description` in this photo? The Mac's checked chain (OWLv2 -> EmbeddingGemma 2 -> Gemma close-up
     only when unsure; on the 36 labelled cases: 15/20 found, every box right, 0/16 made up -- the old
     Gemma-only look made up 11/16). Returns (u, v, box) like approach._vlm_locate, or None (not there).
-    Raises when the Mac cannot be asked -- the caller then looks the old way."""
+    Raises when the Mac cannot be asked -- the caller then looks the old way.
+    near: a list that receives (box, margin) of the best candidate the close-up refused."""
     import base64
     if not ENABLED:
         raise RuntimeError('frame memory off')
@@ -110,9 +111,24 @@ def check_photo(jpeg: bytes, description: str):
         raise RuntimeError(r.get('reason') or 'find_in failed')
     f = r.get('found')
     if not f:
+        if near is not None and r.get('near'):
+            near.append((tuple(r['near']['box']), r['near']['margin']))
         return None
     x0, y0, x1, y1 = f['box']
     return ((x0 + x1) / 2, (y0 + y1) / 2, (x0, y0, x1, y1))
+
+
+def close_up(jpeg: bytes, box, words: str) -> bool:
+    """Gemma's yes/no on one box, close up. False when the Mac cannot be asked."""
+    import base64
+    body = json.dumps({'words': clean_words(words), 'box': list(box),
+                       'jpeg': base64.b64encode(jpeg).decode()}).encode()
+    req = urllib.request.Request(URL + '/is', body, {'Content-Type': 'application/json'})
+    try:
+        return bool(json.load(urllib.request.urlopen(req, timeout=LOOK_TIMEOUT_S)).get('yes'))
+    except Exception as e:
+        logger.warning('frame memory: close-up check failed: %s', e)
+        return False
 
 
 # ── "where is X?" answered from memory, without moving ───────────────────────

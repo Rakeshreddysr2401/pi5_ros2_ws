@@ -305,6 +305,44 @@ def _motion_backstop(agent_name: str, state: AgentState, out: dict) -> Command |
     })
 
 
+# ── Talk that landed in navigate ─────────────────────────────────────────────
+#
+# The mirror of the movement backstop (2026-12-24, Telegram): after a drive the
+# conversation stays with navigate, and "Hello Kino" was answered "Please tell me
+# the direction and distance". navigate must use a tool or clarify, so every
+# plain sentence gets that question. When it only clarified, and neither the
+# user's words nor their meaning ask for movement, chat gets the turn instead
+# (it can hand a real request straight back). Nothing here can start a drive.
+_TALK_AGENT = "chat"
+
+
+def _talk_backstop(agent_name: str, state: AgentState, out: dict) -> Command | None:
+    from ..agents.factory import is_motion_clarification
+    if agent_name not in _MOVERS or _TALK_AGENT not in SPECS:
+        return None
+    msgs = out.get("messages") or []
+    last = msgs[-1] if msgs else None
+    if not isinstance(last, AIMessage) or last.tool_calls or not is_motion_clarification(last.content):
+        return None
+    if (state.get("agent_run_counts") or {}).get(_TALK_AGENT, 0) > 0:
+        return None                            # chat sent it here: do not bounce
+    query = last_user_query(state)
+    said = _PREFIX_TAG.sub("", query)
+    if "[SYSTEM]" in query or _MOTION_REQUEST.search(query):
+        return None
+    # "Helmet", right after the helmet trip failed: the question names it, keep it.
+    if set(re.findall(r"[a-z]{4,}", said.lower())) & set(re.findall(r"[a-z]{4,}", str(last.content).lower())):
+        return None
+    if _intent_nearest(said) not in ("abstain", "chat"):
+        return None                            # movement by meaning, or no intent model
+    logger.info("Talk backstop: '%s' only asked back -- chat answers (query: %r)", agent_name, query[:80])
+    note = SystemMessage(content=(
+        f"[Routing note] Control passed to the '{_TALK_AGENT}' agent because: the user is "
+        f"talking, not asking for a movement. The user said: {query!r}. Answer them."
+    ))
+    return Command(goto=_TALK_AGENT, update={"active_agent": _TALK_AGENT, "messages": [note]})
+
+
 # ── Fresh view first ─────────────────────────────────────────────────────────
 #
 # The second half of "a vision question must be answered from a real image":
@@ -397,7 +435,8 @@ def _loop_guarded(agent_name: str, node_fn):
         out["agent_run_counts"] = counts
 
         redirect = _vision_backstop(agent_name, state, out) or \
-            _motion_backstop(agent_name, state, out)
+            _motion_backstop(agent_name, state, out) or \
+            _talk_backstop(agent_name, state, out)
         if redirect is not None:
             redirect.update["agent_run_counts"] = counts
             return redirect

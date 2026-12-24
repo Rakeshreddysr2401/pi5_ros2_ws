@@ -34,6 +34,33 @@ _MOTION_CLARIFICATION = (
 )
 
 
+def is_motion_clarification(text) -> bool:
+    """Is this reply one of motion_clarification's questions? Pure."""
+    text = str(text or "")
+    return text == _MOTION_CLARIFICATION or text.startswith("Do you want me to try going to ")
+
+
+def motion_clarification(msgs) -> str:
+    """What to ask when navigate answered without acting. Fresh from a trip, the likely
+    wish is that trip again, so name it: 2026-12-24 the wheels failed on the way to the
+    helmet, "Helmet" and "Go here to help me" (misheard) each got the general question.
+    A "yes" to this one has everything the model needs. Never moves by itself. Pure."""
+    humans = 0
+    for m in reversed(msgs):
+        for call in getattr(m, "tool_calls", None) or []:
+            if call.get("name") == "approach_described_object":
+                thing = str((call.get("args") or {}).get("description") or "").strip()
+                if thing:
+                    if thing.split()[0].lower() not in ("the", "a", "an", "my", "your", "our"):
+                        thing = "the " + thing
+                    return f"Do you want me to try going to {thing} again?"
+        if getattr(m, "type", "") == "human":
+            humans += 1
+            if humans > 3:              # an older trip: not what this is about
+                break
+    return _MOTION_CLARIFICATION
+
+
 
 _NO_TOOL_NUDGE = (
     "[Note] That reply called no tool, so nothing has happened. Treat the user's "
@@ -216,7 +243,7 @@ def build_agent(spec: AgentSpec):
                 response = retry
             else:
                 logger.warning("tool-free navigation reply replaced with clarification")
-                response = response.model_copy(update={"content": _MOTION_CLARIFICATION})
+                response = response.model_copy(update={"content": motion_clarification(msgs)})
         return {"messages": [response], "active_agent": spec.name}
 
     node.__name__ = f"{spec.name}_node"

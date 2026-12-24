@@ -126,3 +126,50 @@ Brain: `journalctl -u langrobo-brain -o cat | grep -E "Invoking graph|Step messa
   someone is, so "go to my dad" / "go to Rakesh" asks what they look like and
   does not move (`approach._names_a_person_only`; 2026-10-04 it drove at the
   brother). "my dad in the blue shirt" goes ahead.
+
+## 2026-12-24: "go near the laptop" took 5.5 minutes
+
+What happened: the sighting used was 33 h old and 3.9 m away; the drive to it fought a blocked way
+for 203 s; the search circle then took ~16 s per view (3.5 s turning, 8-12 s judging the photo) and
+found the laptop 0.9 m from where the robot had started. "Go near the door" reached the right door in 58 s.
+
+| cause | change |
+|---|---|
+| each empty view cost 4 crop checks (~2 s each, the Mac was swapping) + a Gemma close-up | `kino_find.py` `OWL_MIN` 0.05: a box OWLv2 itself scores under that is not checked; the best box is checked first and taken at once when sure |
+| an old sighting was driven to blind | older than 1 h and within 5 m: look around here first, then go (`_OLD_SIGHTING_S`, `_LOOK_HERE_FIRST_M`) |
+| a drive that only checks a spot could take 240 s | `check_leg_timeout`: 45 s + 15 s per metre |
+| "the door has moved 0.7 m" | a move is claimed only beyond 0.8 m |
+
+Judged on 45 labelled photos (36 from the bake-off + 9 from this morning), replayed: found 18/23 before
+and after, made up 0/22 before and after. Tried and dropped: asking Gemma "could this photo show X?"
+first -- it said no to 4 of 23 things that were there.
+Tests: `test_go_near_old_sighting.py`.
+
+### Floor test, same morning (helmet, water bottle, Colin spray)
+
+Helmet: right both times (62 s first, 55 s from memory). Colin: heard as "the blue **college** spray bottle",
+2 min 50 s, ended at the water bottle. The finder had boxed the Colin in the first photo; the close-up refused
+the wrong word, and the last fallback (`simpler_words`) dropped "spray" too.
+
+- **Look ahead first**: the view ahead is checked before any memory is asked (54 s of remembering was spent
+  with the bottle in plain view).
+- **One word wrong** (`_one_word_wrong`): boxes the close-up refused are asked about again with one describing
+  word left out, colour and kind kept (kino_find `/is`). On the real photos: "blue spray bottle" yes for the
+  Colin, no for the water bottle in 3 of 3 photos. Tests: `test_go_near_one_word_wrong.py`.
+
+Driven the same morning after those changes (KINO sent by text, photos checked by eye):
+
+| asked | result |
+|---|---|
+| blue Colin spray bottle | right, ~35 s |
+| water bottle | first the Colin (fixed, below), then right |
+| helmet | right, ~50 s |
+| "blue college spray bottle" (misheard) | run 1: right bottle chosen, wheels gave out on the way; run 2: circle cut short by the wheels, chose the water bottle |
+
+- `kino_find` counted one photo three times and gave up ("3 weak frames"): each photo once now.
+- A near miss is used only after the circle, not after the first look ("water bottle" minus "water").
+- `_same_place`: an unsure look at the very spot where a checked look had it counts as seen.
+- The session's photos are not asked (Gemma, 27 s) once the frame memory has answered.
+- Tried, not kept: OWLv2 over all remembered photos first (32-37 s, found less); trusting OWLv2's score
+  alone (a water bottle scores up to 0.71 as "a blue Colin spray bottle").
+- Open: the Mac swaps ~9 GB, so every check is 2-4x slower than built; turning on the spot stalls (right wheel).

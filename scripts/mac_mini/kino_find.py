@@ -16,6 +16,8 @@ HTTP, port 8095:
         "checked": [...every frame looked at, and why it was not used...], "ms"}
   POST /find_in {"words": "a dustbin", "jpeg": "<base64>"}     the SAME check on one live photo (the robot's
     -> {"ok", "found": {"box", "margin", "decided_by", "owl"} | null, "near": {...} | null, "ms"}   fresh look)
+  POST /is {"words": "a blue spray bottle", "jpeg": ..., "box": [...]}     Gemma's yes/no on that close-up only
+    -> {"ok", "yes"}
   GET /status
 
 The position is NOT computed here: the caller (the Pi brain) asks the Jetson's pixel_to_goal with the
@@ -43,9 +45,13 @@ GEMMA = os.environ.get('KFIND_GEMMA', 'http://127.0.0.1:8080')
 PORT = int(os.environ.get('KFIND_PORT', '8095'))
 ACCEPT, MAYBE = 0.15, 0.06
 OWL_TOP = 4                 # boxes per frame checked by EmbeddingGemma 2
-CANDIDATES = 24             # frames from the search, before newest-first (one per place each)
+# A box OWLv2 itself scores under this is not checked at all (2026-12-24). A view without the thing scores
+# ~0.00-0.05 on every box, yet each cost 4 checks (~2 s each on the busy Mac) + Gemma: 8-12 s per view of a
+# search circle. On 45 labelled photos: found 18/23 before and after, made up 0/22, empty views ~3x faster.
+OWL_MIN = float(os.environ.get('KFIND_OWL_MIN', '0.05'))
+CANDIDATES = 40             # frames from the search, before newest-first (one per place each)
 MAX_GEMMA = 4               # close-up questions per /find (each ~3-4 s)
-GIVE_UP_AFTER = 3           # frames in a row with no box even in the unsure band: stop
+GIVE_UP_AFTER = 5           # frames in a row with no box even in the unsure band: stop
 COLOURS = re.compile(r'\b(red|orange|yellow|green|blue|purple|violet|pink|brown|black|white|grey|gray|silver|golden|gold|steel|transparent|dark|light)\b', re.I)
 IDLE_UNLOAD_S = 180.0
 OWL_NAME = 'google/owlv2-base-patch16-ensemble'
@@ -152,12 +158,15 @@ def judge_image(im, words, verify, gemma_left):
     """The bake-off's decision on ONE photo. verify(box) -> EG2 margin.
     Returns (pick, by, best_margin, why_not, near): pick = (margin, box, owl) or None; near = the best
     candidate Gemma said no to (margin, box) or None."""
-    scored = sorted(((verify(box), box, owl_score) for box, owl_score in owl_boxes(im, words, OWL_TOP)),
-                    key=lambda x: -x[0])
-    if not scored:
+    boxes = [b for b in owl_boxes(im, words, OWL_TOP) if b[1] >= OWL_MIN]
+    if not boxes:
         return None, None, None, 'no_boxes', None
-    if scored[0][0] >= ACCEPT:
-        return scored[0], 'embedding', scored[0][0], None, None
+    scored = []
+    for box, owl_score in boxes:               # OWLv2's best first: it draws the WHOLE thing, a lower box a part
+        scored.append((verify(box), box, owl_score))
+        if scored[-1][0] >= ACCEPT:
+            return scored[-1], 'embedding', scored[-1][0], None, None
+    scored.sort(key=lambda x: -x[0])
     why_not, near = None, None
     for cand in [c for c in scored if c[0] >= MAYBE][:2]:          # the best two unsure boxes
         if gemma_left[0] <= 0:
@@ -203,7 +212,9 @@ def find(words, n_frames=6, enough=2):
     # (Live 2026-11-21: best-match-first went to a 6 h old view; then with only the top 6, hundreds of
     # older helmet frames crowded out the one from minutes ago.)
     hits = _get('/search?' + urllib.parse.urlencode({'q': words, 'k': CANDIDATES, 'recent': 1}))['hits']
-    hits = [h for h in hits if h['margin'] >= MAYBE / 2]
+    # One frame can be the newest of several places: once each. "The water bottle" (2026-12-24) was
+    # answered "not seen" after the same photo of the Colin counted as 3 weak frames in a row.
+    hits = list({h['id']: h for h in hits if h['margin'] >= MAYBE / 2}.values())
     hits.sort(key=lambda h: h['stamp_ns'], reverse=True)
     hits = hits[:n_frames]
     found, checked = [], []
@@ -273,6 +284,9 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+            if self.path.startswith('/is'):
+                im = Image.open(io.BytesIO(base64.b64decode(body['jpeg']))).convert('RGB')
+                return self._send(200, {'ok': True, 'yes': gemma_yes(im, body['box'], body['words'])[0]})
             if self.path.startswith('/find_in'):
                 return self._send(200, find_in(body['words'], body['jpeg']))
             if self.path.startswith('/find'):
