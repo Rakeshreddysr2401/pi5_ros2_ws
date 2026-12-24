@@ -10,7 +10,7 @@ reach (the Jetson) gives up only at 300 s, and other callers (explore, RViz
 goals) want that patience, so the brain decides for ITS drives, from the
 attempt lines reach already publishes on /reach/status:
 
-  attempt 2 starts, or an
+  attempt 2 and 12 s, or an
   attempt failed and 40 s     -> one progress line to whoever asked
   attempt >= GIVE_UP_ATTEMPTS
   and >= GIVE_UP_S running    -> stop: cancel reach, report where it stopped
@@ -27,7 +27,10 @@ import re
 
 GIVE_UP_S = float(os.environ.get("LANGROBO_DRIVE_GIVE_UP_S", "90"))
 GIVE_UP_ATTEMPTS = int(os.environ.get("LANGROBO_DRIVE_GIVE_UP_ATTEMPTS", "3"))
-PROGRESS_ATTEMPT = 2      # a progress line when the 2nd attempt starts ...
+PROGRESS_ATTEMPT = 2      # a progress line at the 2nd attempt ...
+PROGRESS_MIN_S = 12.0     # ... if the drive is still going by then: the 2nd attempt often starts
+                          # within a second and just works (2026-12-24: "something is in my way"
+                          # said 1 s into a drive that arrived after 7 s) ...
 PROGRESS_S = 40.0         # ... or when one has failed and the drive is this old
 
 
@@ -78,7 +81,8 @@ class DriveWatch:
             self.done = True
             here = here_xy() if callable(here_xy) else here_xy
             return ("give_up", self._give_up_text(why, attempts, elapsed_s, here))
-        struggling = attempts >= PROGRESS_ATTEMPT or (whys and elapsed_s >= PROGRESS_S)
+        struggling = ((attempts >= PROGRESS_ATTEMPT and elapsed_s >= PROGRESS_MIN_S)
+                      or (whys and elapsed_s >= PROGRESS_S))
         if not self.progress_sent and struggling:
             self.progress_sent = True
             return ("progress", f"Still trying to get {_place(self.label)}: {why}. "

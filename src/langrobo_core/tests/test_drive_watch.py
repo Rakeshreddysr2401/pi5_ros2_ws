@@ -112,3 +112,12 @@ def test_limits_come_from_the_environment(monkeypatch):
     watch = DriveWatch("x")
     lines = [{"attempt": 2, "phase": "recover", "why": "no path"}]
     assert watch.step(lines, 31.0)[0] == "give_up"
+
+
+def test_a_second_attempt_that_just_works_says_nothing():
+    """2026-12-24, the green bottle: attempt 2 after 0.8 s, arrived after 7 s."""
+    watch = DriveWatch("near the bottle", goal_xy=(0.1, -0.86))
+    lines = [{"attempt": 1, "phase": "recover", "why": "goal_exec refused: obstacle 0.15 m into the 0.36 m leg"},
+             {"attempt": 2, "phase": "nav2", "dist_m": 0.36}]
+    assert [watch.step(lines, t) for t in (0.8, 3.0, 6.9)] == [None, None, None]
+    assert watch.step(lines, 12.5)[0] == "progress"        # still at it: now it is news
