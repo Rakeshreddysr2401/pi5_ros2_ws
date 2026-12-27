@@ -56,6 +56,7 @@ def work(action, value):
         try:
             if action == "say":
                 screen.face("thinking", value)
+                screen.SCREEN.you(value)               # as the robot does it (Mood.heard / Mood.saying)
                 for out in steps.follow(graph.stream(
                         {"messages": history + [HumanMessage(value)], "active_agent": agent, "channel": "voice"},
                         stream_mode=["values", "custom"]), screen.SCREEN.step):
@@ -63,6 +64,7 @@ def work(action, value):
                 history, agent = out["messages"][-40:], out["active_agent"]
                 while history and not isinstance(history[0], HumanMessage):
                     history.pop(0)
+                screen.SCREEN.said(str(history[-1].content))
                 screen.say(str(history[-1].content))
             else:
                 asked, said = taps.tap(action, value)
