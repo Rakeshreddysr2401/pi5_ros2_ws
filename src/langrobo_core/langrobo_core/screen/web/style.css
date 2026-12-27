@@ -1,6 +1,6 @@
 /* KINO's look. All colours are here and nowhere else (the eyes' under "one per mood").
-   Screens: the Realme 6 on its side (6.5", 1080x2400: in Chrome 915x412 full screen, ~915x356 with the address bar;
-   ~6.1 px = 1 mm), a 5-inch 800x480 (7.4 px = 1 mm), a laptop. A finger needs about 9 mm.
+   Screens: the Realme 6 on its side (6.5", 1080x2400, 3 pixels per point: 800x360 in full screen, 761x209 before;
+   ~5.3 points = 1 mm), a 5-inch 800x480 (7.4 = 1 mm), a laptop. A finger needs about 9 mm.
    Layout: the face is four rows that cannot overlap -- top line | eyes | words | strip -- and a card is a second column.
    scripts/screen_layout_check.py measures every state at every size. */
 :root {
@@ -203,10 +203,45 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
   #card h3 { font-size: 15px; margin: 8px 0 5px; }
   .grid button { min-height: 52px; }
 }
-@media (max-height: 380px) and (orientation: landscape) {      /* the same phone with Chrome's address bar */
+@media (max-height: 380px) and (orientation: landscape) {      /* a slightly shorter phone screen */
   #face { --top: 40px; --bar: 58px; --words: 64px; }
   #face.sleeping { --words: 100px; }
   .sleeping #time { font-size: 66px; }
+}
+@media (max-height: 280px) {              /* the phone on its side, before full screen (Chrome: 761x209) */
+  body { font-size: 16px; }
+  button { min-height: 44px; padding: 0 10px; }
+  #face { --top: 28px; --bar: 50px; --words: 36px; padding: 0 12px; }
+  #face.sleeping { --words: 60px; }
+  .open #face { --words: 40px; }
+  body:not(.busy) #face:not(.idle) { --bar: 0px; }            /* an empty strip gives its row to the eyes */
+  #caption.more { mask-image: none; -webkit-mask-image: none; }   /* one line: no fade */
+  #state, .open #state { font-size: 15px; }
+  #state .icon { width: 18px; height: 18px; }
+  #clock { font-size: 14px; top: 6px; }
+  .sleeping #time { font-size: 40px; }
+  .sleeping #date { display: none; }
+  #caption, .open #caption { font-size: 19px; padding-top: 2px; }
+  #strip { font-size: 15px; gap: 4px; }
+  #strip button { min-width: 44px; }
+  #strip .halt { font-size: 17px; min-width: 88px; border-radius: 22px; }
+  .going { font-size: 16px; padding-left: 6px; }
+  .song { display: none; }
+  #card { padding: 0 12px; }
+  #card header { min-height: 36px; }
+  #card h2 { font-size: 16px; }
+  #card header button { min-height: 36px; min-width: 44px; }
+  #card .about { font-size: 14px; }
+  #card .actions { padding: 4px 0 6px; gap: 8px; }
+  #card .actions button { min-height: 44px; }
+  .item { min-height: 44px; padding: 2px 0; gap: 10px; }
+  .item small { font-size: 13px; }
+  .pic { width: 34px; height: 34px; }
+  .row { padding: 3px 0; }
+  .total { font-size: 17px; }
+  .credit { font-size: 12px; padding: 0 0 2px; }
+  #card h3 { font-size: 13px; margin: 4px 0 3px; }
+  .grid button { min-height: 44px; }
 }
 @media (max-width: 600px) {               /* a phone held upright */
   body { flex-direction: column; }

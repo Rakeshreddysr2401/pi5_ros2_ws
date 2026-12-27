@@ -8,7 +8,11 @@ Off by default: without `LANGROBO_SCREEN=1` none of this runs and the brain is a
 | `LANGROBO_SCREEN_LAN=1` | a phone on the home Wi-Fi may open it, with the private key (else this machine only) |
 | `LANGROBO_SCREEN_PORT` | another port (a second brain, e.g. the twin's, needs its own) |
 
-## The screen in use: a phone (Realme 6: 6.5", 1080 x 2400; in Chrome 915 x 412 on its side, ~915 x 356 with the address bar)
+## The screen in use: a phone (Realme 6: 6.5", 1080 x 2400; Chrome reports 3 pixels per point)
+
+Measured by the page itself (it logs its size on connecting): on its side **800 x 360 in full screen**, only
+**761 x 209** before (Chrome's and Android's bars), upright 360 x 649. Before full screen the idle face says
+"Tap to fill the screen" and a compact layout keeps every button reachable.
 1. `LANGROBO_SCREEN=1` and `LANGROBO_SCREEN_LAN=1` in `~/ros2_ws/.env`, restart the brain.
 2. `python3 scripts/screen_phone.py` prints the private link (`--new` makes a new key; every phone must then open
    the new link). Turn it into a QR code and open it in Chrome on the phone once: the key is kept in the page
@@ -38,7 +42,7 @@ The eyes look where the robot turns (`/cmd_vel`). The face dims while the robot 
 **Layout:** the face is four rows that cannot overlap (top line, eyes, words, strip; a card is a second column).
 The eyes fit their row, so words, a card or a busy strip make them smaller instead of covering anything; a long
 answer keeps its newest words in view and fades the older ones. `python3 scripts/screen_layout_check.py` measures
-all of it: ~30 states (every face, a long answer, driving + timers + music, every card) at 6 sizes, and fails on
+all of it: ~30 states (every face, a long answer, driving + timers + music, every card) at 8 sizes, and fails on
 any overlap, anything off screen, a hidden newest word or a button a finger cannot reach (2026-12-27: all clear).
 
 **The strip under the face** (`screen/tray.py`, `web/tray.js`, no model involved): Stop and "Going to the hall"

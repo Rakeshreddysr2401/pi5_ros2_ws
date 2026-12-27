@@ -40,7 +40,7 @@ const clamp = (v, m) => Math.max(-m, Math.min(m, v));
 const face = FACE;
 let eyes, mouth;
 function draw() {
-  const { gap, w, h, r } = face, k = Math.max(.62, w / 118);
+  const { gap, w, h, r } = face, k = w / 100;                       // hearts as big as the eyes
   const ears = () => [-1, 1].map(side => [0, 1, 2].map(i => {                    // sound coming in from both sides
     const x = 280 + side * (gap / 2 + w / 2 + 24 + i * 19), tall = 22 + i * 9;
     return `<path class="ear" style="animation-delay:${(2 - i) * .18}s" d="M${x} ${EYE_Y - tall}Q${x + side * (11 + i * 4)} ${EYE_Y} ${x} ${EYE_Y + tall}"/>`;

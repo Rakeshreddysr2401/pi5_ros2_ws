@@ -91,7 +91,9 @@ if (box($('#panel')).width > 2) { const panel = box($('#panel')), card = {};
     if (e.scrollWidth > e.clientWidth + 2 && s.textOverflow !== 'ellipsis' && !(+s.webkitLineClamp > 0))
       out.push(`"${e.textContent.slice(0, 24)}" is cut without an ellipsis`); }); }
 const eyes = parts['eyes'];
-if (eyes && box($('#panel')).width <= 2 && (eyes.right - eyes.left) < face.width * .22) out.push('the eyes are small for the screen');
+if (eyes && box($('#panel')).width <= 2 && !$('#face').classList.contains('sleeping')     // resting eyes are closed on purpose
+    && (eyes.right - eyes.left) < face.width * .22 && (eyes.bottom - eyes.top) < face.height * .2)
+  out.push('the eyes are small for the screen');
 return out;
 """
 
@@ -204,13 +206,13 @@ def run(url, size, shots, looks):
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--url", default="http://localhost:8096")
-    a.add_argument("--size", action="append", help="WxH, repeatable (default: 800x360 800x480 412x860 1280x720)")
+    a.add_argument("--size", action="append", help="WxH, repeatable (default: the Realme 6 full screen / before / upright, a 5-inch, a laptop)")
     a.add_argument("--looks", default="warm", help=argparse.SUPPRESS)
     a.add_argument("--shots", help="folder for a picture of every state with a problem")
     o = a.parse_args()
     if o.shots:
         os.makedirs(o.shots, exist_ok=True)
-    sizes, looks, problems = o.size or ["800x360", "800x480", "412x860", "1280x720"], o.looks.split(","), []
+    sizes, looks, problems = o.size or ["800x360", "761x209", "360x649", "800x480", "1280x720"], o.looks.split(","), []
     for size in sizes:
         t0 = time.time()
         found = run(o.url.rstrip("/"), size, o.shots, looks)

@@ -78,6 +78,8 @@ events.onmessage = e => {
   clearTimeout(done);
   awake();
   setMode(now.face, now.step);
+  faceNow = now.face;
+  hint();
   turn(now.turn || 0);
   const yourTurn = now.face === 'listening' && !now.step;
   write(now.caption.replace(/^kino,\s*/i, '') || (yourTurn ? 'Speak now' : ''), now.face === 'thinking');
@@ -107,6 +109,17 @@ form.onsubmit = e => {
   if (words.value.trim()) tap('say', words.value.trim());
   words.value = '';
 };
+
+// Not full screen yet and very short (Chrome's bars on a phone on its side): the idle face says one touch fixes it.
+const small = () => innerHeight < 300 && !document.fullscreenElement && matchMedia('(pointer: coarse)').matches;
+let faceNow = 'idle';
+function hint() {
+  const top = document.querySelector('#state');
+  if (faceNow === 'idle') top.innerHTML = small()
+    ? '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Tap to fill the screen</span>' : '';
+}
+addEventListener('resize', hint);
+document.addEventListener('fullscreenchange', hint);
 
 // A phone as the screen: the first touch fills it, turns it on its side and keeps it awake.
 // Wake lock works only over https or localhost; else set the phone's own screen timeout.
