@@ -1,0 +1,85 @@
+# KINO's screen: a face, cards and confirmations (optional, 2026-12-26)
+
+Off by default: without `LANGROBO_SCREEN=1` none of this runs and the brain is as before.
+
+| `.env` | Meaning |
+|---|---|
+| `LANGROBO_SCREEN=1` | the brain serves the face on port 8098 |
+| `LANGROBO_SCREEN_LAN=1` | a phone on the home Wi-Fi may open it, with the private key (else this machine only) |
+| `LANGROBO_SCREEN_PORT` | another port (a second brain, e.g. the twin's, needs its own) |
+
+## The screen in use: a phone (Realme 6, 15 x 7 cm, 800 x 360 on its side)
+1. `LANGROBO_SCREEN=1` and `LANGROBO_SCREEN_LAN=1` in `~/ros2_ws/.env`, restart the brain.
+2. `python3 scripts/screen_phone.py` prints the private link (`--new` makes a new key; every phone must then open
+   the new link). Turn it into a QR code and open it in Chrome on the phone once: the key is kept in the page
+   (`localStorage`), so the bare address works afterwards. Without the key the page shows the face but gets no
+   data and cannot tap (`screen/access.py`; refusals are logged with the reason).
+3. Touch the face once: full screen and on its side. Phone settings: screen timeout longest, Do Not Disturb.
+- **Mounting (2026-12-26):** the LiDAR sits on a 5.5 cm riser in front of which the phone stands. Phone and holder
+  must stay **below the laser plane, under ~8 cm above the frame top**, or the LiDAR sees them as an obstacle (the
+  rover repo's `description/params.yaml`). Do not charge the phone from the Pi: its supply reports 900 mA.
+- A 5-inch HDMI/DSI display works too: `scripts/screen_install.sh` (undo: `... remove`) starts Firefox full
+  screen (~700 MB, a tenth of a core on the Pi 5; not tried on a real display yet).
+
+## What it shows
+| KINO is | Face (default `warm`: glossy orange eyes) | Sign | Words |
+|---|---|---|---|
+| idle | orange, blinks, glances, follows a finger | -- | the time, top right |
+| listening (your turn) | blue | the screen edge glows, sound arcs come in from both sides | "Listening", "Speak now" |
+| heard you | blue, still | arcs stop, glow dims | "Got it" (`/voice/debug_vad` "utterance detected") |
+| thinking | purple, looking up | three dots | what it does now (`steps.py`), your words in quotes |
+| speaking | orange | a mouth that moves (rhythm, not lip-sync) | "Speaking", its words appear one by one |
+| resting (90 s quiet) | closed | -- | a large clock and the date (dimmer after 22:00) |
+
+Feelings on top: happy (arcs) on waking, arriving, a placed order; worried when a drive fails or an order is
+unclear; confused when it woke and heard nothing; love (hearts) when the face is stroked; a tap makes it smile.
+The eyes look where the robot turns (`/cmd_vel`). Other looks in the menu (kept per device): soft, friendly, simple.
+
+**The strip under the face** (`screen/tray.py`, `web/tray.js`, no model involved): Stop and "Going to the hall"
+while driving, timers with a ring (tap to cancel), the song with pause / next, and the `···` menu (saved places,
+5/10/20 min timers, Look around, Weather, Play music, My face). **Stop sends the same message as a spoken "stop"
+(wheels, speech, music). It goes over Wi-Fi through the brain: handy, not an emergency stop.**
+
+**Cards** beside the face: dishes, a size, the cart, the order to confirm (with "Powered by Swiggy"), a photo
+from `look()`. A new kind is one function in `KINDS` (`web/cards.js`); show one with
+`screen.show({"kind": "notice", "title": "...", "text": "..."})`, a picture with `screen.photo(jpeg)`, a feeling
+with `screen.feel("happy")`.
+
+## See it without the robot
+`python3 scripts/screen_demo.py` on the Pi (pretend restaurant, pretend robot; buttons for every face, feeling and
+card; `/demo?mm=<laptop screen width in mm>` shows it at real size). `--live`: the face also follows the REAL
+robot, and Stop, music and timers reach it; nothing else is sent:
+`source ~/ros2_ws/scripts/ros_env.sh; kino_dds; LANGROBO_SCREEN_LAN=1 python3 scripts/screen_demo.py --live`.
+
+## Files
+| File | Job |
+|---|---|
+| `langrobo_core/screen/state.py` | what is shown now; `Mood`: which face the robot's signals mean |
+| `langrobo_core/screen/server.py` | the page, live updates (`/events`), taps (`/tap`) |
+| `langrobo_core/screen/access.py` | who may use it: this machine, or a phone with the key |
+| `langrobo_core/screen/steps.py` | "Searching the web": from LangGraph's stream, no model call |
+| `langrobo_core/screen/tray.py` | the strip's content and buttons |
+| `langrobo_core/screen/web/` | `index.html`, `style.css` (all colours), `face.js` (`FACES`, `MODES`, `FEELINGS`), `cards.js`, `tray.js`, `main.js` |
+| `langrobo_ros/screen_link.py` | robot topics -> screen, screen -> robot |
+| `langrobo_core/confirm.py` | one question waiting for yes / no by voice, screen or Telegram |
+| `langrobo_core/food/taps.py` | what the food buttons do |
+
+Tests: `tests/test_screen.py`, `test_screen_tray.py`, `test_screen_steps.py`, `test_confirm.py`,
+`test_telegram_buttons.py`.
+
+## LangGraph
+- `interrupt` + `Command(resume=...)` + checkpoints in `confirm.py`: the question waits beside the conversation, so
+  one can still ask the time. After a power cut a waiting question is still there; one being carried out is thrown
+  away, never repeated. Kept over a restart only with `langgraph-checkpoint-sqlite==3.1.0` (+ aiosqlite, sqlite-vec;
+  3.2.0 needs a newer langgraph-checkpoint than the robot has). Not installed on the robot yet: tests use a copy in
+  `~/kino_food_deps` (`PYTHONPATH`). Without it everything works but forgets a waiting question at a restart.
+- The live stream, `stream_mode=["values", "custom"]` (`screen/steps.py`): after each step the tool call says what
+  comes next; a long tool can report more with `progress("Looking around, 2 of 4")` (`scan_surroundings` does).
+- Not used: node timeouts (async nodes only; ours are sync). UI messages (`push_ui_message`): they live in the
+  graph state for a React page served by the LangGraph server; our cards must also open from a tap, when no graph
+  runs, and the page has no build step.
+
+## Not done yet
+- The screen is not live: the robot runs `kino_0.8.0_demo`; this branch is `kino_0.9.0_food`.
+- Stop and the turning eyes not tried on a real drive. Not tried on a real 5-inch display.
+- The mouth follows a rhythm, not the voice's loudness.
