@@ -1,12 +1,11 @@
 # TODO — pending on-device work
 
-## 2026-12-27 — the face on a phone, food ordering (branch `kino_0.9.0_food`, NOT live)
+## 2026-12-27 — the face on a phone (LIVE, branch `kino_0.9.0_food`, food off)
 
-[SCREEN.md](SCREEN.md), [FOOD.md](FOOD.md). The robot runs `kino_0.8.0_demo`; the phone shows a preview
-(`scripts/screen_demo.py --live`, a `systemd-run --user` unit that is gone after a reboot).
-- Go live with food off: `LANGROBO_SCREEN=1`, `LANGROBO_SCREEN_LAN=1`; install `langgraph-checkpoint-sqlite==3.1.0`
-  (+ aiosqlite, sqlite-vec) for confirmations over a restart.
-- Then try Stop and the turning eyes on a short, slow drive; save the 3 places that are not served (other odom origin).
+[SCREEN.md](SCREEN.md), [FOOD.md](FOOD.md). Live since 10:24 with `LANGROBO_SCREEN=1`, `LANGROBO_SCREEN_LAN=1`;
+`langgraph-checkpoint-sqlite==3.1.0` (+ aiosqlite 0.22.1, sqlite-vec 0.1.9) installed with `pip --user --no-deps`.
+Undo: `~/kino_screen_rollback.sh`.
+- Try Stop and the turning eyes on a short, slow drive; save the 3 places that are not served (other odom origin).
 - Swiggy: waiting for builders@swiggy.in (every call 403). The login saved on 2026-12-26 at 23:07 may be another
   person's number: delete `~/.langrobo/swiggy.json` unless the owner says it is theirs.
 - Branch `kino_0.9.0_brain` (faster replies, separate files): measure old vs new before it goes anywhere.

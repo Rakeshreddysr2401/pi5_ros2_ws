@@ -71,8 +71,8 @@ Tests: `tests/test_screen.py`, `test_screen_tray.py`, `test_screen_steps.py`, `t
 - `interrupt` + `Command(resume=...)` + checkpoints in `confirm.py`: the question waits beside the conversation, so
   one can still ask the time. After a power cut a waiting question is still there; one being carried out is thrown
   away, never repeated. Kept over a restart only with `langgraph-checkpoint-sqlite==3.1.0` (+ aiosqlite, sqlite-vec;
-  3.2.0 needs a newer langgraph-checkpoint than the robot has). Not installed on the robot yet: tests use a copy in
-  `~/kino_food_deps` (`PYTHONPATH`). Without it everything works but forgets a waiting question at a restart.
+  3.2.0 needs a newer langgraph-checkpoint than the robot has). Installed on the robot 2026-12-27 (`pip --user --no-deps`).
+  Without it everything works but forgets a waiting question at a restart. (Today only food asks such questions.)
 - The live stream, `stream_mode=["values", "custom"]` (`screen/steps.py`): after each step the tool call says what
   comes next; a long tool can report more with `progress("Looking around, 2 of 4")` (`scan_surroundings` does).
 - Not used: node timeouts (async nodes only; ours are sync). UI messages (`push_ui_message`): they live in the
@@ -80,6 +80,7 @@ Tests: `tests/test_screen.py`, `test_screen_tray.py`, `test_screen_steps.py`, `t
   runs, and the page has no build step.
 
 ## Not done yet
-- The screen is not live: the robot runs `kino_0.8.0_demo`; this branch is `kino_0.9.0_food`.
+- LIVE since 2026-12-27 10:24: the Pi's `~/ros2_ws` runs `kino_0.9.0_food` with `LANGROBO_SCREEN=1` and
+  `LANGROBO_SCREEN_LAN=1` (food off). Undo: `~/kino_screen_rollback.sh` (old branch, old `.env`, restarts the brain).
 - Stop and the turning eyes not tried on a real drive. Not tried on a real 5-inch display.
 - The mouth follows a rhythm, not the voice's loudness.
