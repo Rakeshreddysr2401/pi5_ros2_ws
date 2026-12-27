@@ -76,3 +76,40 @@ def test_history_from_an_earlier_turn_does_not_block():
     before = [HumanMessage(T + "what time is it"), AIMessage("It is eleven.")]
     st = _turn("Play some music", [("music", {"action": "play", "query": "x"})], ["playing Kesariya"], before)
     assert _direct_sentence(st) == "Playing Kesariya."
+
+
+def _drive(user, tool, result):
+    st = _turn(user, [(tool, {})], [result])
+    return _direct_sentence({**st, "active_agent": "navigate"})
+
+
+def test_drives_that_started_are_spoken_directly():
+    # results copied from the journal, 2026-12-24
+    look = ("Looking for the helmet now -- searching in the background. The result (found and on my "
+            "way, or not found) is reported to the user automatically. Tell them you are looking; do NOT say")
+    assert _drive("Can you go to the helmet?", "approach_described_object", look) == "I'm looking for the helmet."
+    assert _drive("Bedroom", "navigate_to_pose", "Navigation started: heading to 'child bedroom' (1.0, 0.2). "
+                  "I will report when I arrive.") == "I'm heading to the child bedroom."
+    assert _drive("follow me", "follow_person", "Following you now, about a metre behind. Say stop when you "
+                  "want me to stop.") == "Following you now. Say stop when you want me to stop."
+
+
+def test_drives_that_did_not_start_go_back_to_the_llm():
+    for tool, result in (
+            ("approach_described_object", "I'm already looking for the helmet"),
+            ("approach_described_object", "I couldn't find the helmet."),
+            ("navigate_to_pose", "Navigation to 'hall' failed"),
+            ("follow_person", "I can't see anyone in front of me to follow. Tell the user to stand"),
+            ("follow_person", "I can't see anyone from here, so I'm turning around to find someone -- I can't tell")):
+        assert _drive("go there", tool, result) is None
+
+
+def test_a_drive_with_an_errand_keeps_the_llm():
+    assert _drive("go near the bag and send me a photo", "approach_described_object",
+                  "Looking for the bag now -- searching in the background. The result") is None
+
+
+def test_an_errand_the_words_do_not_show_keeps_the_llm():
+    st = _turn("send me a photo from the hall", [("navigate_to_pose", {"location": "hall", "then": "send a photo"})],
+               ["Navigation started: heading to 'hall' (2.0, 0.0). I will report when I arrive."])
+    assert _direct_sentence(st) is None

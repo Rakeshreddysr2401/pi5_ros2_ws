@@ -133,9 +133,35 @@ def _memory(result: str) -> str | None:
     return None        # recall answers and refusals: LLM
 
 
+def _search(result: str) -> str | None:
+    # tools/approach.py, the search that goes on in the background. Any other
+    # answer (arrived at once, not found, blocked) is the LLM's to tell.
+    m = re.match(r"Looking for the (.+?) now -- searching in the background\.", (result or "").strip())
+    return f"I'm looking for the {m.group(1)}." if m else None
+
+
+def _go_to_place(result: str) -> str | None:
+    m = re.match(r"Navigation started: heading to '([^']+)' \(", (result or "").strip())
+    return f"I'm heading to the {m.group(1)}." if m else None
+
+
+def _follow(result: str) -> str | None:
+    # tools/follow.py, voice only: over Telegram the result carries more to say.
+    r = (result or "").strip()
+    if r.startswith("Following you now, about a metre behind."):
+        return "Following you now. Say stop when you want me to stop."
+    if r.startswith("Coming to you now: I'll stop about a metre away."):
+        return "Coming to you now."
+    if r.startswith("I can't see anyone yet, so I'm turning around to look for you."):
+        return "I can't see you yet, so I'm turning around to look for you."
+    return None
+
+
 _DIRECT = {"memory": _memory, "music": _music, "set_reminder": _reminder, "speaker_volume": _volume,
            "household_list": _list, "send_telegram_message": _telegram,
-           "send_telegram_photo": _telegram, "reminders": _reminders}
+           "send_telegram_photo": _telegram, "reminders": _reminders,
+           "approach_described_object": _search, "navigate_to_pose": _go_to_place,
+           "follow_person": _follow}
 DIRECT_TOOLS = frozenset(_DIRECT)
 
 # One request per sentence: "play some music and tell me the time" must reach

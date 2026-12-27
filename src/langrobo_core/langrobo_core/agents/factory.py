@@ -20,6 +20,7 @@ from ..prompts import render_tools, render_web_rules
 from ..registry import AgentSpec
 from ..services.llm import get_llm, slot_for
 from ..services.thinking_guard import guarded_invoke
+from ..utils.stop_words import says_stop
 from ..utils.message_utils import (
     prepare_messages_for_agent, safe_invoke,
     _FALLBACK_MESSAGE, _OFFLINE_MESSAGE, _ALL_DOWN_MESSAGE,
@@ -75,6 +76,29 @@ def honest_question(text) -> bool:
     direction and distance" instead of "could you say that again?"). Pure."""
     text = str(text or "").strip()
     return text.endswith("?") and len(text) <= 200 and not _CLAIMS_ACTION.search(text)
+
+
+_SAYS_STOPPED = re.compile(r"\bstop(ped|ping)?\b", re.IGNORECASE)
+_STOPPED = "Okay, I've stopped."
+
+
+def really_stopped(query: str, reply) -> bool:
+    """A spoken stop halts the wheels before the model runs (agent_node), so "I have
+    stopped following you" is true without a tool call. 2026-12-24, twice: it was replaced
+    with "Please tell me the direction and distance". True only when the user said stop,
+    meant the robot's movement (not the music), and nothing is driving any more."""
+    from ..graph import build
+    from ..tools import _bridge
+    from ..tools.approach import search_active
+    query = build._PREFIX_TAG.sub("", query or "")
+    if "[SYSTEM]" in query or not says_stop(query) or not _SAYS_STOPPED.search(str(reply or "")):
+        return False
+    if build._intent_nearest(query) != "navigate":
+        return False
+    try:
+        return not _bridge.get().navigation_active() and not search_active()
+    except Exception:
+        return False                    # cannot tell: do not claim it
 
 
 def wants_movement(query: str) -> bool:
@@ -258,6 +282,9 @@ def build_agent(spec: AgentSpec):
             # "thanks" could push the model into moving. A question is already
             # a clarification: only a statement is retried.
             from ..graph.handover_resolver import last_user_query
+            if really_stopped(last_user_query(state), response.content):
+                return {"messages": [response.model_copy(update={"content": _STOPPED})],
+                        "active_agent": spec.name}
             retry = None
             if (not str(response.content).rstrip().endswith("?")
                     and wants_movement(last_user_query(state))):

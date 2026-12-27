@@ -484,6 +484,8 @@ def _direct_sentence(state: AgentState) -> str | None:
     call = msgs[i].tool_calls[0]
     if call.get("name") not in DIRECT_TOOLS:
         return None
+    if str((call.get("args") or {}).get("then") or "").strip():
+        return None                              # a drive with an errand: the LLM says both
     for m in reversed(msgs[:i]):                 # an earlier tool step this turn -> no
         if isinstance(m, HumanMessage):
             break
