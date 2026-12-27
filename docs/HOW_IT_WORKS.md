@@ -224,6 +224,23 @@ messages always go through.
 
 ---
 
+## 4c. A question KINO waits on ("add a pizza -- which kind?")
+
+Since 2026-12-27 (`tools/ask.py`, docs/SCREEN.md "Questions"):
+1. The model cannot go on without an answer and calls `ask_user("Which kind of pizza?", [...])`.
+   The tool calls LangGraph's `interrupt`: the graph stops in the middle of the turn. agent_node
+   compiles the graph with a checkpointer (InMemorySaver); every turn runs as its own thread,
+   saved only when it ends (`durability="exit"`, ~1 ms) and deleted unless it is waiting.
+2. The stream's last event carries `__interrupt__`: agent_node says the question, the screen shows
+   it with a button per choice (Telegram turn: buttons in that chat). Nothing goes into the history
+   yet; the question waits in `ask.Waiting` for 3 minutes.
+3. The next words said to KINO (no "Hey Kino" needed for 9 s after it speaks), a tap on a button, or
+   that Telegram chat's reply resume the SAME turn: `Command(resume=...)`. The tool returns the answer,
+   the model goes on with everything it had, and the whole turn joins the history. The entry routers
+   are skipped; anything said meanwhile on another channel stays in the history.
+4. Something else said ("what time is it?") is still the answer: the tool tells the model to deal with
+   it. No answer in 3 minutes, or a barge-in on the resumed turn: the question is kept as words.
+
 ## 5. A movement turn ("move forward ten centimeters")
 
 Every movement turn goes through the graph. There is no regex lane any more

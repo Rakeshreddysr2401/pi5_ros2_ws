@@ -13,7 +13,8 @@ Code comments name these files without a path ("see OPERATIONS.md"): they are al
 | [PLACES_AND_THINGS.md](PLACES_AND_THINGS.md) | save a place or a thing by name, and go back to it |
 | [NETWORKING.md](NETWORKING.md) | how the machines find each other |
 | [TELEGRAM.md](TELEGRAM.md) | chat with the robot from a phone |
-| [SCREEN.md](SCREEN.md) | KINO's face on a phone or a small display; Stop, timers, music; confirmations |
+| [SCREEN.md](SCREEN.md) | KINO's face on a phone or a small display; what it found (photos, web pictures, lists); the conversation; questions it waits on (`ask_user`); Stop, timers, music |
+| [plans/SCREEN_PHASE3.md](plans/SCREEN_PHASE3.md) | next: place and restaurant cards (planned, owner decisions first) |
 | [FOOD.md](FOOD.md) | ordering food (optional agent, off; Swiggy refuses local clients for now) |
 | [TODO.md](TODO.md) | open items |
 

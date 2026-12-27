@@ -9,6 +9,13 @@ Undo: `~/kino_screen_rollback.sh`.
 - Swiggy: waiting for builders@swiggy.in (every call 403). The login saved on 2026-12-26 at 23:07 may be another
   person's number: delete `~/.langrobo/swiggy.json` unless the owner says it is theirs.
 - Branch `kino_0.9.0_brain` (faster replies, separate files): measure old vs new before it goes anywhere.
+- Later the same day, live: Phase 1 (`d7a150f`: tools show photos / web pictures / lists, the conversation view)
+  and Phase 2 (`cdc83c5`: `ask_user`, a LangGraph interrupt answered by voice, tap or Telegram). Tested with the
+  real model on the test copy and by the layout checker at 6 sizes. **Owner:** try both on the Realme 6
+  (questions by tap and voice, "where did you see my keys?", web pictures, the speech-bubble button).
+  Memory photos and web pictures were only tried with pretend pictures.
+- Phase 3, place and restaurant cards: [plans/SCREEN_PHASE3.md](plans/SCREEN_PHASE3.md) (owner decisions first).
+- Pushed to GitHub 2026-12-27: `kino_0.9.0_food`, `kino_0.9.0_brain` (not merged).
 
 ## 2026-12-22 — named places (live, branch `kino_0.7.0_agents`)
 

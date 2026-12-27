@@ -115,7 +115,7 @@ def turns():
         ("chat", "what do you see?", "handover:local_agent"),
         ("chat", "Kino, what is behind you?", "handover:local_agent"),
         ("chat", "look around the room and tell me what's here", "handover:navigate"),
-        ("chat", "where did you see my bag?", "ask_photos"),
+        ("chat", "where did you see my bag?", "last_seen|ask_photos"),   # last_seen (frame memory) since 2026-11-21
         ("chat", "remember that amma likes filter coffee", "memory"),
         ("chat", "set a timer for ten minutes for the tea", "set_reminder"),
         ("chat", "what is twelve times seven?", "text"),
