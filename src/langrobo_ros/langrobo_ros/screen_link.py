@@ -26,9 +26,20 @@ def watch(node, bridge=None, alarms_path=None, places=()):
             moved[0] = time.monotonic()
         screen.SCREEN.turn(msg.angular.z)
 
+    def served():
+        """The places the robot can drive to now (the bridge's own list), not every name in the file:
+        one saved at another odom origin is not served until re-saved (ros2_bridge.get_known_locations)."""
+        if bridge is None:
+            return tray.places()
+        try:
+            names = bridge.get_known_locations()
+        except Exception:
+            return []
+        return sorted(str(k).replace("_", " ") for k in names if not str(k).startswith("_") and k != "current_location")[:9]
+
     def look():
         """Once a second: small files and flags, no message is sent unless something changed."""
-        screen.SCREEN.tray(timers=tray.timers(path=alarms_path), places=list(places) or tray.places(),
+        screen.SCREEN.tray(timers=tray.timers(path=alarms_path), places=list(places) or served(),
                            going=tray.going(bridge.navigation_state() if bridge else None,
                                             time.monotonic() - moved[0] < 1.5))
 
