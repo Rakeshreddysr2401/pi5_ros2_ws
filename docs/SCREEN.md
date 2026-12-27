@@ -131,3 +131,5 @@ Tests: `tests/test_screen.py`, `test_screen_ui.py`, `test_ask.py`, `test_screen_
   `LANGROBO_SCREEN_LAN=1` (food off). Undo: `~/kino_screen_rollback.sh` (old branch, old `.env`, restarts the brain).
 - Stop and the turning eyes not tried on a real drive. Not tried on a real 5-inch display.
 - The mouth follows a rhythm, not the voice's loudness.
+- Phase 3, place and restaurant cards: planned in `docs/plans/SCREEN_PHASE3.md` (owner decisions first).
+- Phase 1 + 2 not yet tried by the owner on the phone; memory photos and web pictures only with pretend pictures.
