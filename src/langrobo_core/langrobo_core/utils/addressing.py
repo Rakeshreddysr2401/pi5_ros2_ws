@@ -41,6 +41,13 @@ def not_addressed(state: dict | None) -> bool:
     return (state or {}).get("addressed") is False
 
 
+def may_stay_silent(text: str, channel: str, called: bool) -> bool:
+    """May a [silent] reply really be silence? Only for a spoken turn that was neither
+    said right after the wake word (`called`) nor names the robot: somebody who called
+    it and hears nothing thinks it is broken."""
+    return channel == "voice" and not called and not name_said(text)
+
+
 def refusal(what: str) -> str:
     return (f"NOT done -- nothing was {what}: your name was not said and you had not "
             "just spoken, so this may have been room talk, not a request to you. If "

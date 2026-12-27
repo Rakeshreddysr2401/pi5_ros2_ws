@@ -199,6 +199,17 @@ answers the user in this same turn:
   tools, local_agent cannot move.
 """
 
+
+def chat_prompt(more_routes=()) -> str:
+    """CHAT_PROMPT, plus the hand-over lines of the optional agents that are on. With none
+    it is CHAT_PROMPT itself, so nothing changes for the model or its cache."""
+    if not more_routes:
+        return CHAT_PROMPT
+    head = "HAND OVER only for these two,"
+    assert head in CHAT_PROMPT
+    return CHAT_PROMPT.replace(head, "HAND OVER only for these,") + "".join(more_routes)
+
+
 # ── Local agent (multimodal vision) ──────────────────────────────────────────
 
 LOCAL_AGENT_PROMPT = PERSONA + """\

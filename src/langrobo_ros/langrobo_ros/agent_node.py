@@ -40,7 +40,8 @@ from langrobo_core.services import notices
 from langrobo_core.services import telegram as telegram_service
 from langrobo_core.services.logging import new_trace, setup_logging
 from langrobo_core.tools import _bridge as bridge_module
-from langrobo_core import registry
+from langrobo_core import registry, screen
+from langrobo_core.screen import steps
 from langrobo_core.services import jev
 from langrobo_core import routing as intent_routing
 from langrobo_core.services import embedder
@@ -246,6 +247,8 @@ class AgentNode(Node):
         self._graph   = build_graph()
         self._history: list = []
         self._history_lock = threading.Lock()
+        # What was tapped on the screen since the last turn (screen_link.py), for the model.
+        self._tapped: list = []
         # Background KV-cache warmer (boot + after history trims) — at most one.
         self._warm_thread: threading.Thread | None = None
 
@@ -332,6 +335,20 @@ class AgentNode(Node):
         # ── Health/status/metrics API (in-process, daemon thread) ─────────
         health_service.start_health_api(settings.health, extra_status=self._runtime_status)
 
+        # ── Screen and Telegram buttons (both off unless switched on) ─────
+        self._screen_link = None
+        if os.environ.get("LANGROBO_SCREEN", "0").strip() == "1":
+            try:
+                from .screen_link import ScreenLink
+                self._screen_link = ScreenLink(self, self._on_tapped, self._bridge)
+            except Exception as e:      # noqa: BLE001 -- a robot without a face still works
+                self.get_logger().error(f"Screen is off: {type(e).__name__}: {e}")
+        self._on_button = None
+        if "food" in registry.SPECS:
+            from langrobo_core import confirm
+            confirm.LISTENERS.append(self._offer_buttons)
+            self._on_button = self._on_telegram_button
+
         # ── Worker + startup threads ──────────────────────────────────────
         threading.Thread(target=self._startup_check, daemon=True).start()
         # The sentence embedder (memory search + entry classifier) loads in
@@ -344,7 +361,7 @@ class AgentNode(Node):
         # ── Telegram inbound (long-poll daemon → worker queue) ────────────
         # No-op when the channel is unconfigured. Messages sent while the
         # brain was down arrive now (persisted getUpdates offset).
-        self._telegram.start_polling(self._on_telegram_inbound)
+        self._telegram.start_polling(self._on_telegram_inbound, self._on_button)
 
         self.get_logger().info(
             f"Agent starting — provider: {provider}, base_url: {base_url}, "
@@ -575,6 +592,7 @@ class AgentNode(Node):
             # moved on. (Its errand was dropped by arrival_task_note.)
             self.get_logger().info(f"nav report not sent -- cancelled: {message!r}")
             return
+        screen.feel("happy" if success else "worried")      # costs nothing without a screen
         telegram = req.get("channel") == "telegram"
         if not rep["errand"]:
             # A plain report is a fact: code delivers it as written, no LLM
@@ -792,6 +810,43 @@ class AgentNode(Node):
                 if not err:
                     return None
         return svc.send_message(member.chat_id, text)
+
+    def _on_tapped(self, asked: str, said: str) -> None:
+        """A tap was carried out: say so, and let the model know at the next turn."""
+        from langchain_core.messages import AIMessage, HumanMessage
+        if asked:
+            with self._history_lock:
+                self._tapped += [HumanMessage(content=asked), AIMessage(content=said)]
+        self._bridge.publish_speech(said)
+        self._last_spoke_ts = time.time()
+
+    def _offer_buttons(self, kind: str, qid: str, request: dict) -> None:
+        """A question is waiting: the owner can also answer it on the phone."""
+        def send():
+            for m in self._telegram.members_with_role("owner"):
+                self._telegram.send_buttons(m.chat_id, f"Confirm this order?\n{request.get('text', '')}",
+                                            [("Confirm order", f"confirm:{qid}"), ("Cancel", f"cancel:{qid}")])
+        if self._telegram.configured():
+            threading.Thread(target=send, daemon=True, name="buttons").start()
+
+    def _on_telegram_button(self, member, data: str) -> None:
+        action, _, qid = data.partition(":")
+        if action not in ("confirm", "cancel") or not qid:
+            return
+
+        def work():
+            from langchain_core.messages import AIMessage, HumanMessage
+            from langrobo_core.food import taps
+            try:
+                asked, said = taps.tap(action, qid, member)
+            except Exception as e:      # noqa: BLE001
+                self.get_logger().error(f"button {action} failed: {type(e).__name__}: {e}")
+                asked, said = "", "Sorry, that did not work."
+            if asked:
+                with self._history_lock:
+                    self._tapped += [HumanMessage(content=asked), AIMessage(content=said)]
+            self._telegram.send_message(member.chat_id, said)
+        threading.Thread(target=work, daemon=True, name="button").start()
 
     def _on_telegram_inbound(self, inbound) -> None:
         """Telegram poller thread → worker queue. Never barges in on a running
@@ -1071,6 +1126,9 @@ class AgentNode(Node):
             self._pub_thinking.publish(Bool(data=True))
         try:
             with self._history_lock:
+                if self._tapped:
+                    self._history = self._history + self._tapped
+                    self._tapped, self._sticky_agent = [], "food"
                 history = list(self._history)
 
             # Plain-text user turn. Camera frames enter the conversation only when
@@ -1229,7 +1287,8 @@ class AgentNode(Node):
             result = None
             interrupted = False
             logged = len(messages) - 1   # the turn's own message is logged once, below
-            for event in self._graph.stream(
+            show_step = (lambda s: None) if telegram or quiet else screen.SCREEN.step
+            for event in steps.follow(self._graph.stream(
                 {"messages": messages, "active_agent": incoming_agent,
                  # "system" marks proactive turns (quiet-hours gate in the
                  # telegram tools); _turn_channel stays voice/telegram — it
@@ -1243,7 +1302,7 @@ class AgentNode(Node):
                      text, "system" if is_system else self._turn_channel,
                      self._last_spoke_ts, time.time())},
                 config=run_config,
-                stream_mode="values"):
+                stream_mode=["values", "custom"]), show_step):
                 if self._turn_interrupt.is_set():
                     # Barge-in: a newer utterance is waiting. Abandon this turn
                     # at the step boundary — drop any partial speech so
@@ -1282,14 +1341,14 @@ class AgentNode(Node):
             response = self._extract_response(result)
 
             if is_silent(response):
-                if not telegram and not is_system and not addressing.name_said(text):
+                if addressing.may_stay_silent(text, source, called):
                     # The agent judged it was not said to it (SPEECH_STYLE): no
                     # reply, and like an empty turn nothing is kept -- room talk
                     # in the history would only cost cache and confuse routing.
                     self.get_logger().info(f"→ (silent: not for me) {text[:120]!r}")
                     metrics.inc("turns_silent_total")
                     return
-                # Called by name (any misspelling: Keeno, Keeno) or a
+                # Said right after "Hey Kino", called by name (any misspelling) or a
                 # [SYSTEM]/Telegram turn: silence is never the answer there.
                 self.get_logger().warning("silent reply to a turn that needs one -- asking again")
                 response = "Sorry, could you say that again?"

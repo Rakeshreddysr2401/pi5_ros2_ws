@@ -20,9 +20,10 @@ CAP_PHOTO = "photo"    # receive camera photos (it's a camera inside the home)
 CAP_MOVE = "move"      # drive the robot
 CAP_MEDIA = "media"    # volume, Bluetooth device, music (tools/audio.py)
 CAP_MEMORY = "memory"  # remember / recall / forget household facts (tools/memory.py)
+CAP_ORDER = "order"    # spend money: order food (food/)
 
 ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
-    "owner":  frozenset({CAP_CHAT, CAP_RELAY, CAP_PHOTO, CAP_MOVE, CAP_MEDIA, CAP_MEMORY}),
+    "owner":  frozenset({CAP_CHAT, CAP_RELAY, CAP_PHOTO, CAP_MOVE, CAP_MEDIA, CAP_MEMORY, CAP_ORDER}),
     "family": frozenset({CAP_CHAT, CAP_RELAY, CAP_MEDIA, CAP_MEMORY}),
     "guest":  frozenset({CAP_CHAT}),
 }

@@ -129,6 +129,25 @@ class TelegramService:
                     f"connection is back.")
         return err
 
+    def send_buttons(self, chat_id: int, text: str, buttons: list[tuple[str, str]]) -> str | None:
+        """A message with buttons: (label, data up to 64 bytes). Presses arrive at start_polling's on_button."""
+        import json
+        return self._post("sendMessage", data={"chat_id": chat_id, "text": text[:_TEXT_LIMIT], "reply_markup": json.dumps(
+            {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]})})
+
+    def _handle_button(self, press: dict, on_button) -> None:
+        """The PERSON who pressed counts, not the chat: a group has many people."""
+        member = self.member_by_chat_id((press.get("from") or {}).get("id"))
+        self._post("answerCallbackQuery", data={"callback_query_id": press.get("id", "")})
+        if member is None or not self._allow_rate(member.chat_id):
+            metrics.inc("telegram_strangers_ignored_total")
+            return
+        msg = press.get("message") or {}
+        if msg.get("message_id"):                  # pressed once: take the buttons away
+            self._post("editMessageReplyMarkup", data={
+                "chat_id": (msg.get("chat") or {}).get("id"), "message_id": msg["message_id"]})
+        on_button(member, str(press.get("data") or ""))
+
     def send_photo(self, chat_id: int, jpeg: bytes, caption: str = "") -> str | None:
         data = {"chat_id": str(chat_id)}
         if caption:
@@ -216,7 +235,7 @@ class TelegramService:
 
     # ── Inbound long-poll ───────────────────────────────────────────────────
 
-    def start_polling(self, on_message) -> None:
+    def start_polling(self, on_message, on_button=None) -> None:
         """Start the getUpdates daemon. `on_message(TelegramInbound)` is called
         on the poller thread for each allowlisted message — the callback must
         only enqueue (agent_node's queues are thread-safe) and return fast."""
@@ -227,14 +246,14 @@ class TelegramService:
             return
         self._stop.clear()
         self._poll_thread = threading.Thread(
-            target=self._poll_loop, args=(on_message,), daemon=True,
+            target=self._poll_loop, args=(on_message, on_button), daemon=True,
             name="telegram_poller")
         self._poll_thread.start()
 
     def stop_polling(self) -> None:
         self._stop.set()
 
-    def _poll_loop(self, on_message) -> None:
+    def _poll_loop(self, on_message, on_button=None) -> None:
         import httpx
         client = httpx.Client(
             base_url=f"{_API}/bot{self._cfg.token}",
@@ -249,7 +268,7 @@ class TelegramService:
             try:
                 resp = client.post("/getUpdates", json={
                     "offset": offset, "timeout": _POLL_TIMEOUT_S,
-                    "allowed_updates": ["message"]})
+                    "allowed_updates": ["message"] + (["callback_query"] if on_button else [])})
                 body = resp.json()
                 if not body.get("ok"):
                     raise RuntimeError(f"Telegram API: {body.get('description', resp.status_code)}")
@@ -257,6 +276,9 @@ class TelegramService:
                 self._last_update_ts = time.time()
                 for update in body.get("result", []):
                     offset = max(offset, update["update_id"] + 1)
+                    if on_button and update.get("callback_query"):
+                        self._handle_button(update["callback_query"], on_button)
+                        continue
                     self._handle_update(update, on_message)
                 if body.get("result"):
                     self._save_offset(offset)

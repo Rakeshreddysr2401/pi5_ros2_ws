@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KINO</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<main id="face">
+  <div id="edge"></div>
+  <p id="state" aria-live="polite"></p>
+  <div id="clock"><div id="time"></div><div id="date"></div></div>
+  <svg id="eyes" viewBox="40 24 480 236" role="img" aria-label="KINO's face"></svg>
+  <p id="caption"></p>
+  <div id="strip"></div>
+  <form id="type" hidden>
+    <input id="words" placeholder="Type to KINO" aria-label="Type to KINO" autocomplete="off" maxlength="300">
+    <button>Send</button>
+  </form>
+</main>
+<aside id="panel"><div id="card"></div></aside>
+<script type="module" src="/web/main.js"></script>
+</body>
+</html>

@@ -39,10 +39,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from importlib import import_module
 from typing import Callable, Optional
 
 from . import prompts
-from .agent_ids import AGENT_IDS, ROUTABLE
+from .agent_ids import AGENT_IDS, OPTIONAL, ROUTABLE
 from .tools import CHAT_TOOLS, FOLLOW_ENABLED, LOCAL_AGENT_TOOLS, NAVIGATE_TOOLS
 
 
@@ -136,13 +137,17 @@ class AgentSpec:
     intent_examples: tuple[str, ...] = ()
 
 
+# Optional agents that are switched on (agent_ids.OPTIONAL): <name>/agent.py has `spec` and
+# CHAT_ROUTE, the line that tells chat when to hand over to it.
+_OPTIONAL = [import_module(f".{name}.agent", __package__) for name in OPTIONAL if name in AGENT_IDS]
+
 _SPECS: tuple[AgentSpec, ...] = (
     AgentSpec(
         name="chat",
         description="general questions, web search, the time, robot status, messages, reminders, lists, music, memory, what the robot saw earlier, and anything not about what the camera sees now or about moving",
         examples=["what's the weather?", "tell me a joke", "what time is it?",
                   "how are you doing?", "message mom that I'll be late"],
-        prompt=prompts.CHAT_PROMPT,
+        prompt=prompts.chat_prompt([m.CHAT_ROUTE for m in _OPTIONAL]),
         tools=CHAT_TOOLS,
         slot=0,
         sticky=True,
@@ -243,7 +248,8 @@ _SPECS: tuple[AgentSpec, ...] = (
     ),
 )
 
-SPECS: dict[str, AgentSpec] = {spec.name: spec for spec in _SPECS}
+SPECS: dict[str, AgentSpec] = {
+    spec.name: spec for spec in _SPECS + tuple(m.spec(AgentSpec) for m in _OPTIONAL)}
 
 # Routing copy — what chat's prompt picks between and what the handover
 # routing notes describe. Every agent is a destination now; there is no

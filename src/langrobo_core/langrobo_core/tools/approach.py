@@ -34,6 +34,7 @@ from langgraph.prebuilt import InjectedState
 
 from ..services import notices as _notices
 from ..services import object_memory
+from ..screen.steps import progress
 from . import _bridge
 from . import frame_memory as _frame_memory
 from . import memory_lookup as _memory_lookup
@@ -1525,6 +1526,7 @@ def scan_surroundings(describe: bool = True,
     frame, _ = _capture(bridge, settle_s=1.0, source="scan")
     views.append((frame, 0.0))
     for i in range(1, SCAN_VIEWS + 1):
+        progress(f"Looking around, {i} of {SCAN_VIEWS}")       # 45 s: the screen shows how far
         ok, why = _mv.turn_robot(bridge, step)
         if not ok:
             if why == "interrupted":

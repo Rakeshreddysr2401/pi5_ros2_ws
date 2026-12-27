@@ -34,5 +34,8 @@ dev = ["pytest"]
 [tool.setuptools.packages.find]
 include = ["langrobo_core*"]
 
+[tool.setuptools.package-data]
+langrobo_core = ["screen/web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

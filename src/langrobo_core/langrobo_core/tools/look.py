@@ -27,6 +27,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import InjectedToolCallId, tool
 from langgraph.types import Command
 
+from .. import screen
 from ..utils import pose_stamp
 from . import photos, survey
 from ._bridge import get
@@ -67,6 +68,7 @@ def look(tool_call_id: Annotated[str, InjectedToolCallId]) -> Command:
     # the next turn can say how far the robot has moved from it. Recorded only
     # on a SUCCESSFUL capture: a failed look() puts no photo in the
     # conversation, so there is nothing for a later turn to be stale against.
+    screen.photo(frame)                  # no-op without LANGROBO_SCREEN=1
     pose = bridge.get_current_pose()
     when = time.time()
     pose_stamp.record_view(pose, when)

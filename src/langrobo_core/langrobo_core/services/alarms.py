@@ -39,8 +39,8 @@ def _path() -> Path:
 
 
 @contextmanager
-def _locked():
-    p = _path()
+def _locked(path=None):
+    p = Path(path) if path else _path()
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -120,14 +120,32 @@ def spoken_when(due: float, now: float | None = None) -> str:
 
 # ── the list ─────────────────────────────────────────────────────────────────
 
+def peek(path=None) -> list[dict]:
+    """The list as it is, without touching the file: for a display that looks every second."""
+    try:
+        items = json.loads((Path(path) if path else _path()).read_text())
+        return [i for i in items if isinstance(i, dict) and "due" in i and "id" in i and "kind" in i]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def remove(item_id: str, path=None) -> bool:
+    """Take away exactly one, by its id (a tap on the screen)."""
+    with _locked(path) as box:
+        keep = [i for i in box["items"] if i.get("id") != item_id]
+        found = len(keep) < len(box["items"])
+        box["items"] = keep
+    return found
+
+
 def add(kind: str, due: float, label: str = "", daily: bool = False,
-        now: float | None = None) -> dict:
+        now: float | None = None, path=None) -> dict:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
     item = {"id": uuid.uuid4().hex[:6], "kind": kind, "due": float(due),
             "label": (label or "").strip(), "daily": bool(daily),
             "created": time.time() if now is None else now}
-    with _locked() as box:
+    with _locked(path) as box:
         box["items"].append(item)
     return item
 

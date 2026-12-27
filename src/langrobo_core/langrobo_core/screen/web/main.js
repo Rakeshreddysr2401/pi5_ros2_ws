@@ -1,0 +1,118 @@
+// Joins the page to the brain: what to show comes in on /events, taps go out to /tap.
+import { awake, FACES, feel, setFace, setMode, turn, words as wordsShown } from './face.js';
+import { enable, onTap, show } from './cards.js';
+import { connect, showStrip } from './tray.js';
+
+const caption = document.querySelector('#caption');
+let shown = 'null', felt = null, done;
+
+// A phone brings its private key in the link, once; then it keeps it. (On the robot itself no key is needed.)
+const KEEP = 'kinoKey', link = new URL(location.href);
+let key = link.searchParams.get('key') || '';
+try {
+  if (key) {
+    localStorage.setItem(KEEP, key);
+    link.searchParams.delete('key');
+    history.replaceState(null, '', link);
+  } else key = localStorage.getItem(KEEP) || '';
+} catch { /* storage is off: the key stays in the address */ }
+
+async function tap(action, value = '') {
+  awake();
+  try {
+    const r = await fetch('/tap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kino': 'screen', 'X-Kino-Key': key },
+      body: JSON.stringify({ action, value: String(value) }) });
+    if (!r.ok) throw new Error(r.status);
+  } catch {
+    caption.textContent = 'That did not reach me. Please try again.';
+    feel('confused');
+    enable(true);
+  }
+}
+// Cards the page opens by itself (menu, one timer) close with any tap; the robot does not know about them.
+let own = false, menu = null, chosen = Object.keys(FACES)[0];
+function choose(name) {
+  if (name in FACES) chosen = name;
+  setFace(chosen);
+}
+try { choose(localStorage.getItem('kinoLook')); } catch { choose(chosen); }
+const openOwn = card => { own = true; menu = card; show({ ...card, faces: Object.keys(FACES), face: chosen }); };
+onTap((action, value) => {
+  if (action === 'face') {
+    choose(value);
+    try { localStorage.setItem('kinoLook', value); } catch { /* only until the page closes */ }     // each device keeps its own
+    feel('happy', 1.5); openOwn(menu);                                // stays open, to compare
+    return;
+  }
+  if (own) { own = false; show(null); if (action === 'close') return; }
+  tap(action, value);
+});
+connect(tap, openOwn);
+
+// Words appear one after another; words already there stay still while the sentence grows.
+let written = [];
+function write(text, theirs) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const same = words.length >= written.length && written.every((w, i) => w === words[i]) && caption.classList.contains('theirs') === theirs;
+  if (!same) { caption.replaceChildren(); written = []; }
+  caption.classList.toggle('theirs', theirs);
+  words.slice(written.length).forEach((w, i) => {
+    const span = document.createElement('span');
+    span.className = 'word';
+    span.textContent = i + written.length ? ` ${w}` : w;
+    span.style.animationDelay = `${i * .06}s`;
+    caption.append(span);
+  });
+  written = words;
+  wordsShown(words.length > 0);
+}
+
+const events = new EventSource(`/events?key=${encodeURIComponent(key)}`);
+events.onmessage = e => {
+  const now = JSON.parse(e.data);
+  clearTimeout(done);
+  awake();
+  setMode(now.face, now.step);
+  turn(now.turn || 0);
+  const yourTurn = now.face === 'listening' && !now.step;
+  write(now.caption.replace(/^kino,\s*/i, '') || (yourTurn ? 'Speak now' : ''), now.face === 'thinking');
+  caption.classList.toggle('hint', yourTurn && !now.caption);
+  const n = now.feeling ? now.feeling.n : 0;      // a page just opened does not replay an old feeling
+  if (n !== felt && felt !== null && n) feel(now.feeling.name, now.feeling.seconds);
+  felt = n;
+  const card = JSON.stringify(now.card);
+  showStrip(now.tray || {}, now.t);
+  if (card !== shown) { shown = card; own = false; show(now.card); } else if (!own) enable(now.face !== 'thinking');
+  if (now.brief) {                                // nobody will report the end of this sentence
+    if (parent !== window) parent.postMessage({ kino: now.caption }, location.origin);
+    done = setTimeout(() => { setMode('idle'); write('', false); }, Math.max(3500, now.caption.length * 75));
+  }
+};
+events.onerror = () => {
+  const refused = events.readyState === EventSource.CLOSED;
+  document.querySelector('#state').textContent = refused ? '' : 'Reconnecting';
+  if (refused) { caption.textContent = 'I do not know this phone yet. Please scan my QR code.'; feel('confused', 600); }
+};
+
+const form = document.querySelector('#type'), words = document.querySelector('#words');
+form.hidden = !new URLSearchParams(location.search).has('type');
+form.onsubmit = e => {
+  e.preventDefault();
+  if (words.value.trim()) tap('say', words.value.trim());
+  words.value = '';
+};
+
+// A phone as the screen: the first touch fills it, turns it on its side and keeps it awake.
+// Wake lock works only over https or localhost; else set the phone's own screen timeout.
+if (matchMedia('(pointer: coarse)').matches) {
+  let lock;
+  const awakePlease = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch { lock = null; } };
+  addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await screen.orientation.lock('landscape');
+    } catch { /* not every browser allows it */ }
+    if (!lock) awakePlease();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && lock) awakePlease(); });
+}

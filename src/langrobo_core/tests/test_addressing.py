@@ -39,3 +39,12 @@ def test_room_talk_remembers_and_forgets_nothing_but_may_recall(tmp_path, monkey
     assert memory.func("forget", "the meeting", state=st).startswith("NOT done")
     assert memory.func("recall", "the meeting", state=st) == "Nothing remembered about that."
     assert calls == []
+
+
+def test_somebody_who_called_always_gets_an_answer():
+    from langrobo_core.utils.addressing import may_stay_silent
+    assert may_stay_silent("Everyone", "voice", called=False)          # room talk
+    assert not may_stay_silent("Everyone", "voice", called=True)       # right after "Hey Kino"
+    assert not may_stay_silent("Keeno, everyone", "voice", called=False)
+    assert not may_stay_silent("Everyone", "telegram", called=False)
+    assert not may_stay_silent("[SYSTEM] arrived", "system", called=False)

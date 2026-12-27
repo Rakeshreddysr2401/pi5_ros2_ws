@@ -10,6 +10,8 @@ Adding an agent starts here and continues in registry.py. Nothing else in the
 codebase should hard-code an agent name.
 """
 
+import os
+
 # THREE agents, and no router above them. Each owns one modality: text in/out
 # (chat), images in (local_agent), motion out (navigate).
 #
@@ -20,11 +22,21 @@ codebase should hard-code an agent name.
 # navigation arrival, which always routes to chat. A whole agent, prompt and
 # KV slot to make a decision with one possible answer. chat carries the
 # routing table now, which it already did.
-AGENT_IDS: tuple[str, ...] = (
+CORE_IDS: tuple[str, ...] = (
     "chat",
     "local_agent",
     "navigate",
 )
+
+# Agents that exist only while their switch is "1": {name: environment variable}. Off, the
+# names, the prompts and the handover grammar are byte-identical to a build without them.
+# registry.py finds an optional agent's spec in the package of the same name.
+OPTIONAL: dict[str, str] = {
+    "food": "LANGROBO_FOOD",
+}
+
+AGENT_IDS: tuple[str, ...] = CORE_IDS + tuple(
+    name for name, switch in OPTIONAL.items() if os.environ.get(switch, "0").strip() == "1")
 
 # Every name Command(goto=...) and handover(next_agent=...) may legally target.
 # A handover to anything else is silently ignored by langgraph (unknown
