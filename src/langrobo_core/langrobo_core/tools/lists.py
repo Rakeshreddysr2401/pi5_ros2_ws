@@ -5,6 +5,7 @@ from typing import Literal
 
 from langchain_core.tools import tool
 
+from .. import screen
 from ..services import lists
 
 
@@ -22,6 +23,13 @@ def household_list(action: Literal["add", "remove", "show", "clear"], items: str
     lname = lists.list_name(name)
     if action in ("add", "remove") and not lists.split_items(items):
         return f"Ask what to {action}."
+    try:
+        return _answer(action, items, lname)
+    finally:                                   # the list as it is now, on the screen (if there is one)
+        screen.show({"kind": "list", "title": f"{lname[:1].upper()}{lname[1:]} list", "items": lists.show(lname)}, seconds=60)
+
+
+def _answer(action, items, lname):
     if action == "add":
         added, dupes = lists.add(lname, items)
         out = f"Added {_join(added)} to the {lname} list." if added else ""

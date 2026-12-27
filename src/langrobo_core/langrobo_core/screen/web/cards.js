@@ -74,10 +74,19 @@ const KINDS = {
     if (c.places.length) list.push(el('h3', '', 'Go to'), grid(c.places.map(p => button('', p[0].toUpperCase() + p.slice(1), 'say', `go to the ${p}`))));
     list.push(el('h3', '', 'Timer'), grid([5, 10, 20].map(m => button('', `${m} min`, 'timer', m))),
       el('h3', '', 'Ask me'), grid([['Look around', 'look around and tell me what you see'], ['Weather', 'what is the weather today'], ['Play music', 'play some music']]
-        .map(([name, words]) => button('', name, 'say', words))),
-      el('h3', '', 'My face'), grid(c.faces.map(f => button(f === c.face ? 'chosen' : '', f[0].toUpperCase() + f.slice(1), 'face', f))));
+        .map(([name, words]) => button('', name, 'say', words))));
     return { list, actions: close() };
   },
+  list: c => ({
+    list: c.items.length ? c.items.map(i => row('', i, '')) : [el('p', 'note', 'Nothing on it.')],
+    actions: close(),
+  }),
+  places: c => {
+    const g = el('div', 'grid');
+    g.append(...c.places.map(p => button('', p[0].toUpperCase() + p.slice(1), 'say', `go to the ${p}`)));
+    return { list: [g], actions: close() };
+  },
+  alarm: () => ({ list: [], actions: [button('', 'OK', 'close'), button('go', 'Stop', 'stop')] }),
   notice: () => ({ list: [], actions: close() }),
 };
 
@@ -104,5 +113,9 @@ export function show(card) {
   if (card.credit) box.append(el('p', 'credit', card.credit));
   if (parts.total) { box.append(parts.total); }
   if (parts.actions.length) box.append(actions);
+  const fade = () => list.classList.toggle('more', list.scrollHeight - list.scrollTop - list.clientHeight > 4);   // more below
+  list.onscroll = fade;
+  requestAnimationFrame(fade);
+  setTimeout(fade, 600);                                       // after the card has slid in
   list.scrollTop = before || 0;                   // the same card again: stay where one was
 }

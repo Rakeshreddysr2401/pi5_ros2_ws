@@ -21,12 +21,20 @@ DOING = {
     "music": "Finding music", "send_telegram_message": "Sending a message", "send_telegram_photo": "Sending a photo",
     "find_food": "Finding {query}", "change_order": "Updating the order", "review_order": "Checking the order",
     "place_order": "Placing the order", "order_status": "Checking the order", "get_robot_status": "Checking myself",
+    "household_list": "Checking the list", "reminders": "Checking the timers", "set_reminder": "Setting it",
+    "list_saved_locations": "Checking my places", "save_location": "Saving this place",
 }
+PASSED = {"navigate": "Planning the way", "local_agent": "Looking with my camera", "food": "Opening the food menu"}
 
 
 def doing(message) -> str:
     """Words for the tool this message calls, "" when there is nothing worth saying."""
     for call in getattr(message, "tool_calls", None) or []:
+        if call.get("name") == "handover":              # another part of the brain takes over
+            words = PASSED.get((call.get("args") or {}).get("next_agent"), "")
+            if words:
+                return words
+            continue
         words = DOING.get(call.get("name"), "")
         if "{" in words:
             what = str(next((v for k, v in (call.get("args") or {}).items() if k in words), "") or "").strip()

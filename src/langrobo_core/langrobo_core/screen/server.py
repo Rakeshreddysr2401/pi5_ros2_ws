@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from . import access
 from .state import SCREEN, Screen
 
+logger = logging.getLogger(__name__)
 WEB = Path(__file__).parent / "web"
 # Dish pictures come from the food company; scripts only ever from here.
 POLICY = "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'"
@@ -46,7 +48,9 @@ def make_app(on_tap: Callable[[str, str], None], screen: Screen = SCREEN) -> Fas
         return FileResponse(WEB / "index.html", headers={"Content-Security-Policy": POLICY, "Cache-Control": "no-cache", "Referrer-Policy": "no-referrer"})
 
     @app.get("/events")
-    async def events():
+    async def events(w: int = 0, h: int = 0, dpr: float = 0):
+        if w:                                  # which screen opened it (each connection once): for the layout
+            logger.info("screen opened at %dx%d, %.2f px per pixel", w, h, dpr)
         async def stream():
             seen = -1
             while True:

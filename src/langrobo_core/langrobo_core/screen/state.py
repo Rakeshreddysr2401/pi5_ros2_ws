@@ -62,7 +62,7 @@ class Screen:
         self.face("speaking", text, brief=True)
 
     def show(self, card: dict | None, seconds: float = CARD_S) -> None:
-        """card: {"kind": "dishes"|"choice"|"replace"|"added"|"order"|"notice"|"photo", "title", ...}; None = just the face."""
+        """card: {"kind": "dishes"|"choice"|"replace"|"added"|"order"|"list"|"places"|"notice"|"photo", "title", ...}; None = just the face."""
         self._until = time.monotonic() + seconds
         self._set(card=card)
 

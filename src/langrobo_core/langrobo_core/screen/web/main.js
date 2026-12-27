@@ -1,5 +1,5 @@
 // Joins the page to the brain: what to show comes in on /events, taps go out to /tap.
-import { awake, FACES, feel, setFace, setMode, turn, words as wordsShown } from './face.js';
+import { awake, feel, setMode, turn, words as wordsShown } from './face.js';
 import { enable, onTap, show } from './cards.js';
 import { connect, showStrip } from './tray.js';
 
@@ -30,24 +30,27 @@ async function tap(action, value = '') {
   }
 }
 // Cards the page opens by itself (menu, one timer) close with any tap; the robot does not know about them.
-let own = false, menu = null, chosen = Object.keys(FACES)[0];
-function choose(name) {
-  if (name in FACES) chosen = name;
-  setFace(chosen);
-}
-try { choose(localStorage.getItem('kinoLook')); } catch { choose(chosen); }
-const openOwn = card => { own = true; menu = card; show({ ...card, faces: Object.keys(FACES), face: chosen }); };
+let own = false, ownEnds;
+const closeOwn = () => { if (own) { own = false; show(null); } };
+const openOwn = card => { own = true; show(card); clearTimeout(ownEnds); ownEnds = setTimeout(closeOwn, 45000); };
+// the menu and the timer card close by themselves 45 s after the last touch, like any card nobody uses
+document.querySelector('#panel').addEventListener('pointerdown', () => {
+  if (own) { clearTimeout(ownEnds); ownEnds = setTimeout(closeOwn, 45000); }
+});
 onTap((action, value) => {
-  if (action === 'face') {
-    choose(value);
-    try { localStorage.setItem('kinoLook', value); } catch { /* only until the page closes */ }     // each device keeps its own
-    feel('happy', 1.5); openOwn(menu);                                // stays open, to compare
-    return;
-  }
   if (own) { own = false; show(null); if (action === 'close') return; }
   tap(action, value);
 });
 connect(tap, openOwn);
+
+// The words' row has a fixed height: keep the newest words in view, and fade the older ones at the top.
+function newest() {
+  requestAnimationFrame(() => {
+    caption.scrollTop = caption.scrollHeight;
+    caption.classList.toggle('more', caption.scrollHeight > caption.clientHeight + 2);
+  });
+}
+new ResizeObserver(newest).observe(caption);              // the row grows and shrinks smoothly
 
 // Words appear one after another; words already there stay still while the sentence grows.
 let written = [];
@@ -65,10 +68,12 @@ function write(text, theirs) {
   });
   written = words;
   wordsShown(words.length > 0);
+  newest();
 }
 
-const events = new EventSource(`/events?key=${encodeURIComponent(key)}`);
+const events = new EventSource(`/events?key=${encodeURIComponent(key)}&w=${innerWidth}&h=${innerHeight}&dpr=${devicePixelRatio}`);
 events.onmessage = e => {
+  document.querySelector('#face').classList.remove('offline');
   const now = JSON.parse(e.data);
   clearTimeout(done);
   awake();
@@ -89,6 +94,7 @@ events.onmessage = e => {
   }
 };
 events.onerror = () => {
+  document.querySelector('#face').classList.add('offline');
   const refused = events.readyState === EventSource.CLOSED;
   document.querySelector('#state').textContent = refused ? '' : 'Reconnecting';
   if (refused) { caption.textContent = 'I do not know this phone yet. Please scan my QR code.'; feel('confused', 600); }

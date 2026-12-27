@@ -62,3 +62,14 @@ def test_only_a_change_is_sent():
     s = Screen(); s.tray(going="x"); v = s.now()["v"]
     s.tray(going="x"); assert s.now()["v"] == v
     s.tray(timers=[]); assert s.now()["tray"] == {"going": "x", "timers": []}
+
+
+def test_a_list_shows_itself_on_the_screen(tmp_path):
+    from langrobo_core import screen
+    from langrobo_core.tools.lists import household_list
+    household_list.func(action="add", items="milk, eggs")
+    card = screen.SCREEN.now()["card"]
+    assert card["kind"] == "list" and card["title"] == "Shopping list" and card["items"] == ["milk", "eggs"]
+    household_list.func(action="clear")
+    assert screen.SCREEN.now()["card"]["items"] == []
+    screen.show(None)

@@ -8,7 +8,7 @@ Off by default: without `LANGROBO_SCREEN=1` none of this runs and the brain is a
 | `LANGROBO_SCREEN_LAN=1` | a phone on the home Wi-Fi may open it, with the private key (else this machine only) |
 | `LANGROBO_SCREEN_PORT` | another port (a second brain, e.g. the twin's, needs its own) |
 
-## The screen in use: a phone (Realme 6, 15 x 7 cm, 800 x 360 on its side)
+## The screen in use: a phone (Realme 6: 6.5", 1080 x 2400; in Chrome 915 x 412 on its side, ~915 x 356 with the address bar)
 1. `LANGROBO_SCREEN=1` and `LANGROBO_SCREEN_LAN=1` in `~/ros2_ws/.env`, restart the brain.
 2. `python3 scripts/screen_phone.py` prints the private link (`--new` makes a new key; every phone must then open
    the new link). Turn it into a QR code and open it in Chrome on the phone once: the key is kept in the page
@@ -22,7 +22,7 @@ Off by default: without `LANGROBO_SCREEN=1` none of this runs and the brain is a
   screen (~700 MB, a tenth of a core on the Pi 5; not tried on a real display yet).
 
 ## What it shows
-| KINO is | Face (default `warm`: glossy orange eyes) | Sign | Words |
+| KINO is | Face (glossy orange eyes, the only look since 2026-12-27) | Sign | Words |
 |---|---|---|---|
 | idle | orange, blinks, glances, follows a finger | -- | the time, top right |
 | listening (your turn) | blue | the screen edge glows, sound arcs come in from both sides | "Listening", "Speak now" |
@@ -33,21 +33,30 @@ Off by default: without `LANGROBO_SCREEN=1` none of this runs and the brain is a
 
 Feelings on top: happy (arcs) on waking, arriving, a placed order; worried when a drive fails or an order is
 unclear; confused when it woke and heard nothing; love (hearts) when the face is stroked; a tap makes it smile.
-The eyes look where the robot turns (`/cmd_vel`). Other looks in the menu (kept per device): soft, friendly, simple.
+The eyes look where the robot turns (`/cmd_vel`). The face dims while the robot cannot be reached.
+
+**Layout:** the face is four rows that cannot overlap (top line, eyes, words, strip; a card is a second column).
+The eyes fit their row, so words, a card or a busy strip make them smaller instead of covering anything; a long
+answer keeps its newest words in view and fades the older ones. `python3 scripts/screen_layout_check.py` measures
+all of it: ~30 states (every face, a long answer, driving + timers + music, every card) at 6 sizes, and fails on
+any overlap, anything off screen, a hidden newest word or a button a finger cannot reach (2026-12-27: all clear).
 
 **The strip under the face** (`screen/tray.py`, `web/tray.js`, no model involved): Stop and "Going to the hall"
 while driving, timers with a ring (tap to cancel), the song with pause / next, and the `···` menu (saved places,
-5/10/20 min timers, Look around, Weather, Play music, My face). **Stop sends the same message as a spoken "stop"
+5/10/20 min timers, Look around, Weather, Play music; it closes itself 45 s after the last touch). When a timer
+rings, a card says so, with OK and Stop. **Stop sends the same message as a spoken "stop"
 (wheels, speech, music). It goes over Wi-Fi through the brain: handy, not an emergency stop.**
 
-**Cards** beside the face: dishes, a size, the cart, the order to confirm (with "Powered by Swiggy"), a photo
-from `look()`. A new kind is one function in `KINDS` (`web/cards.js`); show one with
+**Cards** beside the face: a list (`household_list` shows it), the places it can drive to (`list_saved_locations`;
+tap one to go), dishes, a size, the cart, the order to confirm (with "Powered by Swiggy"), a photo from `look()`.
+A tool shows its card from its own data with `screen.show`, never by reading the spoken words. A new kind is one function in `KINDS` (`web/cards.js`); show one with
 `screen.show({"kind": "notice", "title": "...", "text": "..."})`, a picture with `screen.photo(jpeg)`, a feeling
 with `screen.feel("happy")`.
 
 ## See it without the robot
 `python3 scripts/screen_demo.py` on the Pi (pretend restaurant, pretend robot; buttons for every face, feeling and
-card; `/demo?mm=<laptop screen width in mm>` shows it at real size). `--live`: the face also follows the REAL
+card; `/demo?mm=<laptop screen width in mm>` shows it at real size). `LANGROBO_SCREEN_PORT=8096` runs a copy beside
+the real screen, for `screen_layout_check.py`; its `checks()` puts the screen in any state. `--live`: the face also follows the REAL
 robot, and Stop, music and timers reach it; nothing else is sent:
 `source ~/ros2_ws/scripts/ros_env.sh; kino_dds; LANGROBO_SCREEN_LAN=1 python3 scripts/screen_demo.py --live`.
 
@@ -59,7 +68,7 @@ robot, and Stop, music and timers reach it; nothing else is sent:
 | `langrobo_core/screen/access.py` | who may use it: this machine, or a phone with the key |
 | `langrobo_core/screen/steps.py` | "Searching the web": from LangGraph's stream, no model call |
 | `langrobo_core/screen/tray.py` | the strip's content and buttons |
-| `langrobo_core/screen/web/` | `index.html`, `style.css` (all colours), `face.js` (`FACES`, `MODES`, `FEELINGS`), `cards.js`, `tray.js`, `main.js` |
+| `langrobo_core/screen/web/` | `index.html`, `style.css` (all colours, the rows), `face.js` (`MODES`, `FEELINGS`), `cards.js`, `tray.js`, `main.js` |
 | `langrobo_ros/screen_link.py` | robot topics -> screen, screen -> robot |
 | `langrobo_core/confirm.py` | one question waiting for yes / no by voice, screen or Telegram |
 | `langrobo_core/food/taps.py` | what the food buttons do |
@@ -74,7 +83,8 @@ Tests: `tests/test_screen.py`, `test_screen_tray.py`, `test_screen_steps.py`, `t
   3.2.0 needs a newer langgraph-checkpoint than the robot has). Installed on the robot 2026-12-27 (`pip --user --no-deps`).
   Without it everything works but forgets a waiting question at a restart. (Today only food asks such questions.)
 - The live stream, `stream_mode=["values", "custom"]` (`screen/steps.py`): after each step the tool call says what
-  comes next; a long tool can report more with `progress("Looking around, 2 of 4")` (`scan_surroundings` does).
+  comes next (a hand-over too: "Planning the way", "Looking with my camera"); a long tool can report more with
+  `progress("Looking around, 2 of 4")` (`scan_surroundings` does). The page logs its real size when it connects.
 - Not used: node timeouts (async nodes only; ours are sync). UI messages (`push_ui_message`): they live in the
   graph state for a React page served by the LangGraph server; our cards must also open from a tap, when no graph
   runs, and the page has no build step.

@@ -111,7 +111,36 @@ def pretend(action, value):
     return True
 
 
+def checks(action, value):
+    """Any state, for scripts/screen_layout_check.py: speak / think with given words, a long song, reset."""
+    if action == "speak":
+        screen.say(value)
+    elif action == "think":                    # "what it does|what you said"
+        step, _, words = value.partition("|")
+        screen.face("thinking", words)
+        screen.SCREEN.step(step)
+    elif action == "listen":                   # "" = your turn, else "Got it"
+        screen.face("listening")
+        screen.SCREEN.step(value)
+    elif action == "songname":
+        screen.SCREEN.tray(music={"title": value, "paused": False})
+    elif action == "card":                     # any card, as JSON
+        screen.show(json.loads(value))
+    elif action == "reset":
+        from langrobo_core.services import alarms
+        for item in alarms.peek():
+            alarms.remove(item["id"])
+        screen.show(None)
+        screen.face("idle")
+        screen.SCREEN.tray(going="", music=None, timers=[])
+    else:
+        return False
+    return True
+
+
 def on_tap(action, value):
+    if checks(action, value):
+        return
     if CONTROLS and CONTROLS[0].tap(action, value) or pretend(action, value):
         return
     if action == "heard":

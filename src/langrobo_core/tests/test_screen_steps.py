@@ -43,7 +43,8 @@ def test_steps_come_live_and_the_turn_sees_the_same_events():
 def test_words():
     assert steps.doing(call("find_food", query="chicken biryani", veg_only=False)) == "Finding chicken biryani"
     assert steps.doing(call("locate_object", description="x" * 80)) == "Looking for it"
-    assert steps.doing(call("handover", next_agent="food")) == "" == steps.doing(HumanMessage("hi")) == steps.doing(None)
+    assert steps.doing(call("handover", next_agent="food")) == "Opening the food menu"
+    assert steps.doing(HumanMessage("hi")) == "" == steps.doing(None)
 
 
 def test_progress_outside_a_graph_is_harmless():
@@ -54,3 +55,9 @@ def test_the_words_go_with_the_thinking_face():
     s = Screen(); s.face("thinking"); s.step("Searching the web"); s.face("thinking", "hello")
     assert s.now()["step"] == "Searching the web"
     s.face("speaking"); assert s.now()["step"] == ""
+
+
+def test_a_hand_over_says_who_takes_it():
+    assert steps.doing(call("handover", next_agent="navigate")) == "Planning the way"
+    assert steps.doing(call("handover", next_agent="local_agent")) == "Looking with my camera"
+    assert steps.doing(call("handover", next_agent="chat")) == ""

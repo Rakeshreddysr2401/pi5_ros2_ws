@@ -35,7 +35,12 @@ function tick() {
     const s = Math.max(0, r.t.due - now());
     r.time.textContent = s > 0 ? left(Math.ceil(s)) : 'Time!';
     r.arc.style.strokeDashoffset = 1 - Math.min(1, s / r.t.total);
-    if (s <= 0 && !r.rang) { r.rang = true; feel('surprised', 5); }
+    if (s <= 0 && !r.rang) {                      // done: say so on the screen too, with a way to quieten it
+      r.rang = true;
+      feel('surprised', 5);
+      const what = r.t.kind === 'alarm' ? 'Alarm' : r.t.kind === 'reminder' ? 'Reminder' : 'Timer done';
+      open({ kind: 'alarm', title: r.t.label ? `${what}: ${r.t.label}` : what, text: 'Stop quietens me, and stops me if I am moving.' });
+    }
   }
 }
 setInterval(() => rings.length && tick(), 500);
@@ -49,10 +54,11 @@ export function showStrip(tray, robotTime) {
   if (tray.going) parts.push(press('halt', 'Stop', () => tap('stop')), el('span', 'going room', tray.going));
   else parts.push(icon('Menu', () => open({ kind: 'home', title: 'What shall I do?', places: tray.places || [] }), 'menu quiet-icon'));
   (tray.timers || []).slice(0, tray.going || tray.music ? 1 : 3).forEach(t => parts.push(ring(t)));
-  if (tray.music) {
+  if (tray.music) {                               // while driving: Stop and where it goes first, music only a pause
     const { title, paused } = tray.music;
-    parts.push(el('span', 'room'), el('span', 'song what', title),
-      icon(paused ? 'Play' : 'Pause', () => tap('music', paused ? 'resume' : 'pause')), icon('Next', () => tap('music', 'next')));
+    const playPause = icon(paused ? 'Play' : 'Pause', () => tap('music', paused ? 'resume' : 'pause'));
+    parts.push(...(tray.going ? [playPause]
+      : [el('span', 'room'), el('span', 'song what', title), playPause, icon('Next', () => tap('music', 'next'))]));
   }
   strip.replaceChildren(...parts);
   document.body.classList.toggle('driving', !!tray.going);
