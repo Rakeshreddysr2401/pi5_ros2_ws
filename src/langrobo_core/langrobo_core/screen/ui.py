@@ -62,8 +62,14 @@ class Notice(BaseModel):
     text: str = ""
 
 
+class Ask(BaseModel):                          # ask_user (tools/ask.py): a question waiting, a button per choice
+    title: str
+    options: list[str] = Field(default_factory=list, max_length=6)
+    qid: str
+
+
 COMPONENTS: dict[str, type[BaseModel]] = {"photo": Photo, "web": Web, "list": ItemList, "places": Places,
-                                          "notice": Notice}
+                                          "notice": Notice, "ask": Ask}
 
 
 def show(name: str, *, seconds: float = 60.0, **props) -> dict | None:

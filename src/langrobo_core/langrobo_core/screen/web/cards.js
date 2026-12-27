@@ -110,6 +110,11 @@ const KINDS = {
   },
   alarm: () => ({ list: [], actions: [button('', 'OK', 'close'), button('go', 'Stop', 'stop')] }),
   notice: () => ({ list: [], actions: close() }),
+  ask: c => ({                                   // ask_user: the answer, tapped; saying it works the same
+    list: [...c.options.map(o => button('opt', o, 'answer', JSON.stringify([c.qid, o]))),
+      el('p', 'hint', c.options.length ? 'Tap one, or just say it.' : 'Just say it.')],
+    actions: close(),
+  }),
 };
 
 export function show(card) {

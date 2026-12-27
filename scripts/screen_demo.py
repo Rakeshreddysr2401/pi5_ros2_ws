@@ -47,21 +47,50 @@ llm.configure("llamacpp", "default", os.environ.get("LANGROBO_EVAL_URL", "http:/
 _bridge.init(StubBridge({"hall": (2.0, 0.0, 0.0), "kitchen": (1.0, 1.0, 0.0)}))
 food._session = food.Session(FakeFood())       # in place of Swiggy: nothing leaves the house
 screen.SCREEN.tray(places=["hall", "kitchen"], timers=[], going="", music=None)
-graph, history, agent, busy = build_graph(), [], "chat", threading.Lock()
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+from langgraph.types import Command                       # noqa: E402
+from langrobo_core.screen import ui                       # noqa: E402
+from langrobo_core.tools import ask                       # noqa: E402
+
+graph = build_graph(checkpointer=InMemorySaver())   # ask_user pauses a turn (tools/ask.py), as on the robot
+waiting, history, agent, busy = ask.Waiting(graph), [], "chat", threading.Lock()
 
 
 def work(action, value):
     global history, agent
     with busy:
         try:
+            by = "voice"
+            if action == "answer":                     # a choice on the question card
+                qid, value = json.loads(value)
+                if not waiting.matches(qid):
+                    screen.show(None)
+                    screen.say("That question is closed.")
+                    return
+                action, by = "say", "screen"
             if action == "say":
+                q = waiting.take("voice")              # waiting for an answer: these words are it
+                thread = q.thread if q else waiting.new_thread()
+                if q and (screen.SCREEN.now()["card"] or {}).get("kind") == "ask":
+                    screen.show(None)
                 screen.face("thinking", value)
                 screen.SCREEN.you(value)               # as the robot does it (Mood.heard / Mood.saying)
                 for out in steps.follow(graph.stream(
+                        Command(resume=ask.answer(ask.heard(value), by)) if q else
                         {"messages": history + [HumanMessage(value)], "active_agent": agent, "channel": "voice"},
-                        stream_mode=["values", "custom"]), screen.SCREEN.step):
+                        waiting.config(thread), stream_mode=["values", "custom"], durability="exit"), screen.SCREEN.step):
                     pass
-                history, agent = out["messages"][-40:], out["active_agent"]
+                asked = waiting.paused(thread, "voice", base=q.base if q else len(history))
+                if asked:
+                    before = out["messages"][-1].content if isinstance(out["messages"][-1].content, str) else ""
+                    words = before if asked.question.lower()[:40] in before.lower() else f"{before} {asked.question}".strip()
+                    screen.SCREEN.said(words)
+                    ui.show("ask", seconds=ask.WAIT_S, title=asked.question, options=asked.options, qid=asked.qid)
+                    screen.say(words)
+                    return
+                waiting.finish(thread)
+                done = (history + out["messages"][q.base:]) if q else out["messages"]
+                history, agent = done[-40:], out["active_agent"]
                 while history and not isinstance(history[0], HumanMessage):
                     history.pop(0)
                 screen.SCREEN.said(str(history[-1].content))
@@ -127,7 +156,7 @@ def checks(action, value):
     elif action == "songname":
         screen.SCREEN.tray(music={"title": value, "paused": False})
     elif action == "talkdemo":                 # a short conversation with a memory photo, a web result and a list
-        from langrobo_core.screen import images, ui
+        from langrobo_core.screen import images
         S = screen.SCREEN
         S.you("Kino, where did you see my keys?")
         S.said("I saw your keys on the dining table about five minutes ago, two metres to your left.")
@@ -141,10 +170,13 @@ def checks(action, value):
         S.said("Your shopping list has milk, eggs, basmati rice and tomatoes.")
         ui.show("list", seconds=20, title="Shopping list", items=["Milk", "Eggs", "Basmati rice", "Tomatoes"])
         screen.show(None)
+    elif action == "askcard":                  # a question card; "6" = six choices
+        many = ["Margherita", "Pepperoni", "Farmhouse", "Paneer tikka", "Veggie supreme with extra cheese", "Chicken"]
+        ui.show("ask", title="Which pizza would you like?", options=many if value == "6" else many[:3], qid="demo")
     elif action == "photocard":
         screen.photo(test_photo(), title="Where I saw my keys", box=(225, 170, 300, 196), text="5 minutes ago")
     elif action == "webcard":
-        from langrobo_core.screen import images, ui
+        from langrobo_core.screen import images
         ui.show("web", title="Charminar", pictures=[{"src": images.put(test_photo())} for _ in range(4)],
                 links=[{"title": "Charminar - Wikipedia", "url": "https://en.wikipedia.org/wiki/Charminar"}])
     elif action == "card":                     # any card, as JSON

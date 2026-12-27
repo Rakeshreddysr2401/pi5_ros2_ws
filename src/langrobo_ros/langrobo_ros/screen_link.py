@@ -3,6 +3,7 @@
 Robot -> screen: the topics that already say listening / thinking / speaking, and the words.
 Screen -> robot: typed words go in like spoken ones; taps on food cards use the food tools' own gate.
 """
+import json
 import os
 import threading
 import time
@@ -75,13 +76,14 @@ def controls(node, alarms_path=None):
 
 
 class ScreenLink:
-    def __init__(self, node, on_result, bridge=None):
-        """on_result(asked, said): speak `said` and keep both in the conversation."""
+    def __init__(self, node, on_result, bridge=None, on_answer=None):
+        """on_result(asked, said): speak `said` and keep both in the conversation.
+        on_answer(qid, text) -> bool: a tap on a question card (tools/ask.py); False = no longer asked."""
         import uvicorn
 
         from langrobo_core.screen.access import bind_host
         from langrobo_core.screen.server import make_app
-        self._node, self._on_result = node, on_result
+        self._node, self._on_result, self._on_answer = node, on_result, on_answer
         watch(node, bridge)
         self._controls = controls(node)
         self._words = node.create_publisher(String, "/voice/user_input", 10)
@@ -101,8 +103,19 @@ class ScreenLink:
             return
         if action == "say":                        # typed here = said to the robot, by name
             self._words.publish(String(data=f"Kino, {value}"))
+        elif action == "answer":                   # a choice on a question card
+            threading.Thread(target=self.answer, args=(value,), daemon=True, name="answer").start()
         else:
             threading.Thread(target=self.food, args=(action, value), daemon=True, name="tap").start()
+
+    def answer(self, value):
+        try:
+            qid, text = json.loads(value)
+        except (ValueError, TypeError):
+            return
+        if not (self._on_answer and self._on_answer(str(qid), str(text))):
+            screen.show(None)
+            self._on_result("", "That question is closed.")
 
     def food(self, action, value):
         """A tap on a food card."""

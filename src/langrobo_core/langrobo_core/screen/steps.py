@@ -6,8 +6,9 @@
 It passes the "values" events on unchanged, so the turn's code does not know about it.
 No model call, nothing in the prompts, and a tool that reports nothing works as before.
 
-Cards (dishes, an order) do not go through LangGraph's UI messages: those live in the graph's
-state for a React page, while our cards must also open from a tap, when no graph is running.
+A custom event {"type": "ui", ...} is a LangGraph UI message (screen/ui.py show): it goes to show_ui.
+A question the turn waits on (tools/ask.py ask_user) ends the stream with "__interrupt__": the turn's
+runner shows it; this module passes it on like any other event.
 """
 from __future__ import annotations
 

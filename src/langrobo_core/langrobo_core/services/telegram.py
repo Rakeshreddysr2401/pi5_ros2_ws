@@ -129,11 +129,13 @@ class TelegramService:
                     f"connection is back.")
         return err
 
-    def send_buttons(self, chat_id: int, text: str, buttons: list[tuple[str, str]]) -> str | None:
-        """A message with buttons: (label, data up to 64 bytes). Presses arrive at start_polling's on_button."""
+    def send_buttons(self, chat_id: int, text: str, buttons: list[tuple[str, str]], rows: bool = False) -> str | None:
+        """A message with buttons: (label, data up to 64 bytes). Presses arrive at start_polling's on_button.
+        rows: one button per row (choices with longer words), else side by side."""
         import json
+        keys = [{"text": t, "callback_data": d} for t, d in buttons]
         return self._post("sendMessage", data={"chat_id": chat_id, "text": text[:_TEXT_LIMIT], "reply_markup": json.dumps(
-            {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]})})
+            {"inline_keyboard": [[k] for k in keys] if rows else [keys]})})
 
     def _handle_button(self, press: dict, on_button) -> None:
         """The PERSON who pressed counts, not the chat: a group has many people."""

@@ -26,6 +26,7 @@ from .reminders import REMINDER_TOOLS
 from .lists import LIST_TOOLS
 from .memory import MEMORY_TOOLS
 from .handover import handover
+from .ask import ask_user
 from .telegram import TELEGRAM_TOOLS, send_telegram_photo
 from .room_voice import say_in_room
 from .web import WEB_TOOLS
@@ -46,6 +47,9 @@ FOLLOW_TOOLS = [follow_person] if FOLLOW_ENABLED else []
 
 # ── Per-agent tool sets ─────────────────────────────────────────────────────
 
+# ask_user (tools/ask.py): a question the turn waits on -- said, on the screen with buttons, on Telegram.
+# chat, navigate ("which bedroom?") and food; not local_agent, which only looks.
+
 # chat — the default responder. Answers anything that is not a camera question
 # or a movement command, and hands over when it is.
 # ask_photos: "where did you see my bag?" answered here, from the photo log,
@@ -58,7 +62,7 @@ FOLLOW_TOOLS = [follow_person] if FOLLOW_ENABLED else []
 # chat only: Telegram turns and every [SYSTEM] arrival turn enter here.
 CHAT_TOOLS = ([get_current_time, get_robot_status, last_seen, ask_photos, handover] + WEB_TOOLS
               + TELEGRAM_TOOLS + [say_in_room] + AUDIO_TOOLS + REMINDER_TOOLS + LIST_TOOLS
-              + MEMORY_TOOLS)
+              + MEMORY_TOOLS + [ask_user])
 
 # local_agent — the only multimodal agent. look() puts the current camera
 # frame into the conversation as an image; keep_images in its AgentSpec is
@@ -82,7 +86,7 @@ LOCAL_AGENT_TOOLS = [look, look_toward, locate_object, last_seen, ask_photos, ha
 NAVIGATE_TOOLS = ([move_robot, navigate_to_pose, approach_described_object,
                   scan_surroundings, save_location, remember_object, list_saved_locations,
                   get_robot_status, last_seen, ask_photos, handover] + HEAD_TOOLS + FOLLOW_TOOLS
-                 + [send_telegram_photo])
+                 + [send_telegram_photo, ask_user])
 
 # The tools that MOVE the robot (wheels or the whole body), by name. While one
 # of these runs, agent_node lets talk without a stop word wait instead of

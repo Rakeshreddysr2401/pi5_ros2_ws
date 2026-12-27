@@ -19,6 +19,7 @@ const SMALL = {                                   // one line per kind of thing 
   list: p => { const d = el('div', 'mini'); d.append(el('b', '', p.title), el('span', '', p.items.length ? p.items.join(', ') : 'empty')); return d; },
   places: p => { const d = el('div', 'mini'); d.append(el('b', '', p.title), el('span', '', p.places.join(', '))); return d; },
   notice: p => el('div', 'mini', p.text ? `${p.title}: ${p.text}` : p.title),
+  ask: p => el('div', 'mini', p.options.length ? p.options.join(' · ') : 'Waiting for your answer'),
 };
 
 function bubble(e) {

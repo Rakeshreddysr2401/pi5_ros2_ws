@@ -1,5 +1,6 @@
 """The food agent: its prompt, its routing copy, its AgentSpec. Nothing about it lives elsewhere."""
 from ..prompts import PERSONA
+from ..tools.ask import ask_user
 from ..tools.handover import handover
 from .tools import FOOD_TOOLS
 
@@ -35,7 +36,7 @@ def spec(AgentSpec):
         description="ordering restaurant food for delivery -- finding dishes, the food cart, placing the order, and where the order is",
         examples=["order a chicken biryani", "I want to order pizza", "where is my food order?"],
         prompt=FOOD_PROMPT,
-        tools=FOOD_TOOLS + [handover],
+        tools=FOOD_TOOLS + [ask_user, handover],
         slot=4,                  # the Mac's spare slot (the old "is this for me?" filter's)
         sticky=True,             # "the second one", "make it two", "confirm order"
         intent_examples=(

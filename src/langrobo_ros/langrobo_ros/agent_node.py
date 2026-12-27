@@ -54,6 +54,7 @@ from langrobo_core.utils.utterance import join_utterances, looks_incomplete
 from langrobo_core.utils.speech_stream import SPEECH_ABANDON, SpeechStreamHandler, is_silent
 from langrobo_core.utils import addressing, tool_speech
 from langrobo_core.tools import MOTION_TOOL_NAMES
+from langrobo_core.tools import ask as ask_tool
 from langrobo_core.utils.stop_words import keeps_moving
 
 # A warm turn speaks within ~1.5s; 6s means the LLM is cold or unreachable.
@@ -244,7 +245,13 @@ class AgentNode(Node):
         threading.Thread(target=self._alarm_loop, daemon=True, name="alarms").start()
 
         # ── Build graph ───────────────────────────────────────────────────
-        self._graph   = build_graph()
+        # A checkpointer so ask_user can pause a turn and the answer resume it (tools/ask.py). Each
+        # turn is its own thread, saved only when it ends (durability="exit") and forgotten at once
+        # unless it waits for an answer.
+        from langgraph.checkpoint.memory import InMemorySaver
+        self._graph   = build_graph(checkpointer=InMemorySaver())
+        self._asking  = ask_tool.Waiting(self._graph)
+        self._tap_answer: str | None = None
         self._history: list = []
         self._history_lock = threading.Lock()
         # What was tapped on the screen since the last turn (screen_link.py), for the model.
@@ -340,14 +347,13 @@ class AgentNode(Node):
         if os.environ.get("LANGROBO_SCREEN", "0").strip() == "1":
             try:
                 from .screen_link import ScreenLink
-                self._screen_link = ScreenLink(self, self._on_tapped, self._bridge)
+                self._screen_link = ScreenLink(self, self._on_tapped, self._bridge, self._on_answer_tapped)
             except Exception as e:      # noqa: BLE001 -- a robot without a face still works
                 self.get_logger().error(f"Screen is off: {type(e).__name__}: {e}")
-        self._on_button = None
+        self._on_button = self._on_telegram_button     # ask_user's choices; food's confirm below
         if "food" in registry.SPECS:
             from langrobo_core import confirm
             confirm.LISTENERS.append(self._offer_buttons)
-            self._on_button = self._on_telegram_button
 
         # ── Worker + startup threads ──────────────────────────────────────
         threading.Thread(target=self._startup_check, daemon=True).start()
@@ -829,7 +835,32 @@ class AgentNode(Node):
         if self._telegram.configured():
             threading.Thread(target=send, daemon=True, name="buttons").start()
 
+    def _on_answer_tapped(self, qid: str, text: str) -> bool:
+        """A choice tapped on the screen's question card: the answer, as if said (tools/ask.py)."""
+        q = self._asking.matches(qid, "voice")
+        if q is None or text not in q.options:
+            return False
+        self._tap_answer = text
+        screen.SCREEN.you(text)
+        self._on_user_input(String(data=text))
+        return True
+
+    def _on_ask_button(self, member, data: str) -> None:
+        """A choice pressed on Telegram: it comes in as that person's message, and resumes the turn."""
+        _, qid, n = (data.split(":") + ["", ""])[:3]
+        q = self._asking.matches(qid, "telegram")
+        if q is None or q.chat_id != member.chat_id or not n.isdigit() or int(n) >= len(q.options):
+            self._telegram.send_message(member.chat_id, "That question is closed.")
+            return
+        self._on_telegram_inbound(telegram_service.TelegramInbound(
+            chat_id=member.chat_id, name=member.name, role=member.role, text=q.options[int(n)]))
+
     def _on_telegram_button(self, member, data: str) -> None:
+        if data.startswith("ask:"):
+            self._on_ask_button(member, data)
+            return
+        if "food" not in registry.SPECS:
+            return
         action, _, qid = data.partition(":")
         if action not in ("confirm", "cancel") or not qid:
             return
@@ -1099,6 +1130,7 @@ class AgentNode(Node):
         them, not as the owner's voice."""
         from langchain_core.messages import HumanMessage
         trace = new_trace()   # stamps every log line + timing event this turn
+        thread, held, resume = None, False, None     # ask_user (tools/ask.py): this run's thread, kept if it asks
         # One word for where this turn came from — used for the LangSmith run
         # name/tags and metadata so the trace list is filterable by channel.
         source = "system" if is_system else ("telegram" if telegram else "voice")
@@ -1125,8 +1157,23 @@ class AgentNode(Node):
             # meaningless (and misleading) for a phone conversation.
             self._pub_thinking.publish(Bool(data=True))
         try:
+            # ask_user (tools/ask.py): a question nobody answered in time stays in the conversation as
+            # words; one waiting on this channel takes these words as its answer and resumes its turn.
+            kept = self._asking.expired()
+            if kept:
+                with self._history_lock:
+                    self._history = self._history + kept
+            if not is_system:
+                resume = self._asking.take("telegram" if telegram else "voice",
+                                           telegram.chat_id if telegram else None)
+            if resume is not None:
+                by = "telegram" if telegram else ("screen" if self._tap_answer == text else "voice")
+                self.get_logger().info(f"answer to {resume.question!r} ({by}): {text[:120]!r}")
+                if (screen.SCREEN.now().get("card") or {}).get("kind") == "ask":
+                    screen.show(None)
+            self._tap_answer = None
             with self._history_lock:
-                if self._tapped:
+                if self._tapped and resume is None:
                     self._history = self._history + self._tapped
                     self._tapped, self._sticky_agent = [], "food"
                 history = list(self._history)
@@ -1209,7 +1256,7 @@ class AgentNode(Node):
             # against what actually happened. [SYSTEM] turns are never asked.
             jev_read, jev_shadow, jev_mode = None, None, jev.mode()
             jev_acted = False
-            if not is_system and jev_mode != "off":
+            if not is_system and resume is None and jev_mode != "off":
                 args = (text, registry.AGENTS, self._sticky_agent,
                         self._last_reply(history))
                 if jev_mode == "on":
@@ -1230,7 +1277,7 @@ class AgentNode(Node):
             # would only have handed over (median 3.0 s) never happens. No pick
             # -> the rule above. Jev, when it acted, keeps the turn.
             intent_pick, intent_acted = None, False
-            if not is_system and not jev_acted and intent_routing.mode() != "off":
+            if not is_system and resume is None and not jev_acted and intent_routing.mode() != "off":
                 intent_pick = intent_routing.classify(text)
                 if intent_routing.mode() == "on":
                     incoming_agent, intent_acted = intent_routing.entry_for(
@@ -1286,10 +1333,13 @@ class AgentNode(Node):
 
             result = None
             interrupted = False
-            logged = len(messages) - 1   # the turn's own message is logged once, below
+            logged = resume.seen if resume else len(messages) - 1   # the turn's own message is logged once, below
+            thread = resume.thread if resume else self._asking.new_thread()
+            from langgraph.types import Command
             show_step = (lambda s: None) if telegram or quiet else screen.SCREEN.step
             show_ui = (lambda item: None) if telegram or quiet else screen.SCREEN.ui
             for event in steps.follow(self._graph.stream(
+                Command(resume=ask_tool.answer(ask_tool.heard(text), by)) if resume else
                 {"messages": messages, "active_agent": incoming_agent,
                  # "system" marks proactive turns (quiet-hours gate in the
                  # telegram tools); _turn_channel stays voice/telegram — it
@@ -1302,8 +1352,8 @@ class AgentNode(Node):
                  "addressed": called or addressing.addressed(
                      text, "system" if is_system else self._turn_channel,
                      self._last_spoke_ts, time.time())},
-                config=run_config,
-                stream_mode=["values", "custom"]), show_step, show_ui):
+                config={**run_config, **self._asking.config(thread)},
+                stream_mode=["values", "custom"], durability="exit"), show_step, show_ui):
                 if self._turn_interrupt.is_set():
                     # Barge-in: a newer utterance is waiting. Abandon this turn
                     # at the step boundary — drop any partial speech so
@@ -1337,6 +1387,15 @@ class AgentNode(Node):
                     self._bridge.publish_speech_stop()
                 self.get_logger().info("Turn abandoned — newer user input (barge-in)")
                 metrics.inc("turns_interrupted_total")
+                if resume is not None:          # the question it was answering stays, as words
+                    kept = self._asking.give_up(resume)
+                    with self._history_lock:
+                        self._history = self._history + kept
+                return
+
+            if result and "__interrupt__" in result:
+                held = self._hold_question(thread, resume.base if resume else len(messages) - 1,
+                                           telegram, quiet, speech_stream, result)
                 return
 
             response = self._extract_response(result)
@@ -1389,6 +1448,9 @@ class AgentNode(Node):
             # Trim at a turn boundary so the cached image prefix stays intact until
             # a deliberate reset (never a per-turn front shift).
             new_history = result.get("messages", messages) if result else messages
+            if resume is not None:       # the paused turn's own part, after whatever was said meanwhile
+                with self._history_lock:
+                    new_history = self._history + new_history[resume.base:]
             with self._history_lock:
                 self._history, history_reset = trim_history(new_history, self._max_history)
 
@@ -1440,6 +1502,8 @@ class AgentNode(Node):
             elif not quiet:
                 self._bridge.publish_speech(apology)
         finally:
+            if thread is not None and not held:
+                self._asking.finish(thread)
             # The cue must never outlive the turn — a late "one moment" after
             # the answer has been spoken is worse than no cue at all.
             if slow_cue is not None:
@@ -1623,6 +1687,45 @@ class AgentNode(Node):
         finally:
             done.set()
             ac.close()
+
+    def _hold_question(self, thread, base, telegram, quiet, speech_stream, result) -> bool:
+        """ask_user paused the turn: ask, and wait (tools/ask.py). True = it waits for an answer."""
+        channel = "telegram" if telegram else "voice"
+        q = self._asking.paused(thread, channel, telegram.chat_id if telegram else None, base)
+        if q is None:
+            self.get_logger().warning("turn paused, but not by ask_user -- dropped")
+            return False
+        if quiet:                        # a report nobody hears: nobody to ask
+            self._asking.take(channel, telegram.chat_id if telegram else None)
+            kept = self._asking.give_up(q)
+            with self._history_lock:
+                self._history = self._history + kept
+            self.get_logger().info(f"quiet turn asked {q.question!r} -- kept as words, not asked")
+            return False
+        last = result["messages"][-1]
+        before = last.content.strip() if isinstance(last.content, str) else ""
+        in_it = q.question.lower()[:40] in before.lower()
+        words = before if in_it else f"{before} {q.question}".strip()
+        self.get_logger().info(f"asking ({channel}) {q.question!r} {q.options}")
+        metrics.inc("questions_asked_total")
+        if telegram:
+            buttons = [(o, q.button_data(i)) for i, o in enumerate(q.options)]
+            err = (self._telegram.send_buttons(telegram.chat_id, words, buttons, rows=True) if buttons
+                   else self._telegram.send_message(telegram.chat_id, words))
+            if err:
+                self.get_logger().warning(f"question not delivered on Telegram -- {err}")
+            return True
+        if speech_stream and speech_stream.chunks_sent:      # the words before it were spoken as it ran
+            if in_it:
+                self._bridge.publish_speech_end()
+            else:
+                self._bridge.publish_speech(q.question)
+        else:
+            self._bridge.publish_speech(words)
+        self._last_spoke_ts = time.time()
+        from langrobo_core.screen import ui
+        ui.show("ask", seconds=ask_tool.WAIT_S, title=q.question, options=q.options, qid=q.qid)
+        return True
 
     def _speak_around_tools(self, speech_stream, msg) -> None:
         """Say what is happening as it happens (utils/tool_speech.py): a line

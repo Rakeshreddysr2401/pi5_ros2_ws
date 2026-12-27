@@ -70,6 +70,20 @@ No model call: the tool shows from its own data and tells the model in words ("t
 - `household_list`, `list_saved_locations`: the list, the places (tap one to go).
 Pictures of our own are kept a short while and served as `/img/<id>.jpg` (`screen/images.py`, key needed).
 
+**Questions** (`tools/ask.py`, 2026-12-27): when the model cannot go on without an answer ("which
+pizza?", "which bedroom?") it calls `ask_user(question, options)`. That is a LangGraph **interrupt**: the
+turn pauses inside its graph (agent_node compiles it with a checkpointer; each turn is its own thread,
+saved only when it ends and forgotten unless it waits). KINO says the question, the screen shows it with
+a button per choice, and a Telegram turn gets the buttons there. The first answer resumes the same turn
+(`Command(resume=...)`) and the model goes on with everything it had:
+- asked aloud: the next words said to KINO (within the 9 s after it speaks no "Hey Kino" is needed), or a tap;
+- asked on Telegram: that chat, a reply or a button.
+Anything said counts as the answer, so "what time is it?" is simply answered and the question dropped.
+Not answered in 3 minutes: dropped, and kept in the conversation as words. Not kept over a restart.
+The tool is called alone (on resume LangGraph runs the tool step again, so a tool beside it would run
+twice; it refuses). chat, navigate and food have it. Food's "confirm order" stays on `confirm.py`: it
+must survive a restart and wants those exact words.
+
 **The conversation** (the speech-bubble button in the strip): what was said and shown, newest at the bottom:
 your words (as heard, `Mood.heard`), KINO's (as spoken, `Mood.saying`), and the photos and lists small inside;
 a tap opens one full size. It goes back to the face after a quiet minute. A Telegram turn does not show on the
@@ -96,7 +110,7 @@ robot, and Stop, music and timers reach it; nothing else is sent:
 | `langrobo_core/confirm.py` | one question waiting for yes / no by voice, screen or Telegram |
 | `langrobo_core/food/taps.py` | what the food buttons do |
 
-Tests: `tests/test_screen.py`, `test_screen_ui.py`, `test_screen_tray.py`, `test_screen_steps.py`, `test_confirm.py`,
+Tests: `tests/test_screen.py`, `test_screen_ui.py`, `test_ask.py`, `test_screen_tray.py`, `test_screen_steps.py`, `test_confirm.py`,
 `test_telegram_buttons.py`.
 
 ## LangGraph

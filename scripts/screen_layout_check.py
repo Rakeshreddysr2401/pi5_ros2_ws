@@ -46,6 +46,8 @@ STATES = [
     ("photo", [("photo", "")]), ("timer card", [("timer", "5"), ("click", ".timer")]),
     ("dishes while driving", BUSY + [("find", "biryani")]),
     ("memory photo", [("photocard", "")]), ("web pictures", [("webcard", "")]),
+    ("question", [("askcard", "")]), ("question, 6 choices", [("askcard", "6")]),
+    ("question while speaking", [("askcard", ""), ("speak", "Which pizza would you like?")]),
     ("conversation", [("talkdemo", ""), ("click", ".talk-toggle")]),
     ("conversation, listening", [("talkdemo", ""), ("click", ".talk-toggle"), ("listen", "")]),
     ("conversation, speaking", [("talkdemo", ""), ("click", ".talk-toggle"), ("speak", LONG_SAY)]),
@@ -205,6 +207,8 @@ def run(url, size, shots, looks):
                     time.sleep(.25)
                 time.sleep(1.1)                       # springs and slides settle
                 found += b.js(MEASURE)
+                if any(a.endswith("card") for a, _ in steps) and not b.js("return document.body.classList.contains('open')"):
+                    found.append("the card it asked for did not open")      # a state that is not drawn checks nothing
                 if found:
                     label = f"{size} {look} / {name}"
                     problems += [f"{label}: {p}" for p in dict.fromkeys(found)]

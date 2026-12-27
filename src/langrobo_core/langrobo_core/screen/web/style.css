@@ -198,6 +198,9 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .grid .chosen { box-shadow: inset 0 0 0 1.5px var(--dim); }
 .grid button { background: var(--soft); padding: 0 8px; min-height: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .opt { display: block; width: 100%; min-height: 58px; margin-bottom: 8px; padding: 8px 16px; text-align: left;
+            background: var(--soft); font-size: 20px; overflow-wrap: anywhere; }
+.list .hint { color: var(--dim); font-size: 16px; padding: 2px 4px; }
 .photo { width: 100%; max-height: 100%; object-fit: contain; border-radius: 14px; }
 
 /* ── typing: only where there is a keyboard (?type), on the strip's row ── */
@@ -237,6 +240,7 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
   .credit { font-size: 14px; padding: 2px 0 6px; }
   #card h3 { font-size: 15px; margin: 8px 0 5px; }
   .grid button { min-height: 52px; }
+  .list .opt { min-height: 50px; font-size: 18px; margin-bottom: 6px; }
   .bubble { font-size: 17px; padding: 8px 12px; }
   .fig.thumb { width: 96px; height: 68px; }
 }
@@ -279,6 +283,8 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
   .credit { font-size: 12px; padding: 0 0 2px; }
   #card h3 { font-size: 13px; margin: 4px 0 3px; }
   .grid button { min-height: 44px; }
+  .list .opt { min-height: 44px; font-size: 16px; padding: 4px 12px; margin-bottom: 5px; }
+  .list .hint { font-size: 13px; }
   .bubble { font-size: 15px; padding: 6px 10px; }
   .fig.thumb { width: 72px; height: 50px; }
   .mini { font-size: 14px; }
