@@ -7,8 +7,28 @@ const el = (tag, cls = '', text) => {
   return e;
 };
 const rupees = n => n == null ? '' : '₹' + Math.round(n);
-let send = () => {};
+let send = () => {}, key = '';
 export const onTap = fn => { send = fn; };
+export const setKey = k => { key = k; };
+const src = u => u.startsWith('/img/') ? `${u}?key=${encodeURIComponent(key)}` : u;   // our own pictures need the key
+
+// A picture, and what it points at (box: fractions of the picture), for cards and the conversation.
+export function figure(p, cls = '') {
+  const f = el('div', `fig ${cls}`), img = el('img');
+  img.alt = p.caption || '';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => f.remove();
+  img.src = src(p.src);
+  f.append(img);
+  if (p.box) {
+    const [x0, y0, x1, y1] = p.box, b = el('div', 'box');
+    Object.assign(b.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+    f.append(b);
+  }
+  if (p.caption && cls !== 'thumb') f.append(el('span', 'cap', p.caption));
+  return f;
+}
+const host = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 
 const button = (cls, text, action, value = '') => {
   const b = el('button', cls, text);
@@ -58,10 +78,12 @@ const KINDS = {
     total: row('total', 'Total', rupees(c.total)),
     actions: [button('stop', 'Cancel', 'cancel', c.token), button('go', 'Confirm order', 'confirm', c.token)],
   }),
-  photo: c => {
-    const img = el('img', 'photo');
-    img.src = c.image; img.alt = c.title;
-    return { list: [img], actions: close() };
+  photo: c => ({ list: [figure(c.picture, 'big')], actions: close() }),
+  web: c => {
+    const g = el('div', 'pics');
+    g.append(...c.pictures.map(p => figure(p, 'tile')));
+    const links = c.links.map(l => { const r = el('div', 'link'); r.append(el('span', '', l.title), el('small', '', host(l.url))); return r; });
+    return { list: [...(c.pictures.length ? [g] : []), ...links], actions: close() };
   },
   replace: c => ({
     list: [],

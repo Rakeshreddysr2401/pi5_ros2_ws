@@ -124,6 +124,27 @@ def checks(action, value):
         screen.SCREEN.step(value)
     elif action == "songname":
         screen.SCREEN.tray(music={"title": value, "paused": False})
+    elif action == "talkdemo":                 # a short conversation with a memory photo, a web result and a list
+        from langrobo_core.screen import images, ui
+        S = screen.SCREEN
+        S.you("Kino, where did you see my keys?")
+        S.said("I saw your keys on the dining table about five minutes ago, two metres to your left.")
+        screen.photo(test_photo(), title="Where I saw my keys", box=(225, 170, 300, 196), text="5 minutes ago", seconds=20)
+        S.you("Show me pictures of Charminar")
+        S.said("Here are some pictures of Charminar, the monument in the old city of Hyderabad, built in 1591.")
+        ui.show("web", seconds=20, title="Charminar", pictures=[{"src": images.put(test_photo())} for _ in range(3)],
+                links=[{"title": "Charminar - Wikipedia", "url": "https://en.wikipedia.org/wiki/Charminar"},
+                       {"title": "Charminar, Hyderabad: history and timings", "url": "https://www.telanganatourism.gov.in/x"}])
+        S.you("What is on my shopping list?")
+        S.said("Your shopping list has milk, eggs, basmati rice and tomatoes.")
+        ui.show("list", seconds=20, title="Shopping list", items=["Milk", "Eggs", "Basmati rice", "Tomatoes"])
+        screen.show(None)
+    elif action == "photocard":
+        screen.photo(test_photo(), title="Where I saw my keys", box=(225, 170, 300, 196), text="5 minutes ago")
+    elif action == "webcard":
+        from langrobo_core.screen import images, ui
+        ui.show("web", title="Charminar", pictures=[{"src": images.put(test_photo())} for _ in range(4)],
+                links=[{"title": "Charminar - Wikipedia", "url": "https://en.wikipedia.org/wiki/Charminar"}])
     elif action == "card":                     # any card, as JSON
         screen.show(json.loads(value))
     elif action == "reset":
@@ -133,6 +154,7 @@ def checks(action, value):
         screen.show(None)
         screen.face("idle")
         screen.SCREEN.tray(going="", music=None, timers=[])
+        screen.SCREEN._talk(lambda t: t.clear())
     else:
         return False
     return True

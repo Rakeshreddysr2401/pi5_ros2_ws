@@ -32,7 +32,7 @@ from typing import Annotated
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from .. import screen
+from ..screen import ui
 from ..services import notices as _notices
 from ..services import object_memory
 from ..screen.steps import progress
@@ -1573,5 +1573,5 @@ def list_saved_locations() -> str:
     if not known:
         return "No locations saved yet. Stand me somewhere and say 'save this location as ...'."
     names = sorted(k.replace("_", " ") for k in known if k != "current_location")
-    screen.show({"kind": "places", "title": "Places I know", "places": names[:9]}, seconds=60)    # tap one to go
+    ui.show("places", title="Places I know", places=names[:9])    # tap one to go
     return "I can go to: " + ", ".join(names) + "."

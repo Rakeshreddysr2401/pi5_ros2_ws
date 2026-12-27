@@ -16,6 +16,8 @@ import os
 
 from langchain_core.tools import tool
 
+from ..screen import ui
+
 logger = logging.getLogger(__name__)
 
 _MAX_RESULTS = 3
@@ -47,6 +49,7 @@ def _build_web_tools() -> list:
                 search_depth="basic",
                 include_answer=True,
                 include_raw_content=False,
+                include_images=ui.on_screen(),
             )
         except Exception as e:
             logger.warning("Tavily search failed: %s", e)
@@ -62,6 +65,14 @@ def _build_web_tools() -> list:
             content = (r.get("content") or "").strip()[:_SNIPPET_CHARS]
             if content:
                 parts.append(f"- {title}: {content}")
+
+        if ui.on_screen():                       # what was found, beside the face and in the conversation
+            pics = [i if isinstance(i, str) else (i or {}).get("url", "") for i in raw.get("images") or []]
+            pics = [{"src": u} for u in pics if u.startswith("https://")][:4]
+            links = [{"title": (r.get("title") or r.get("url", ""))[:80], "url": r["url"]}
+                     for r in raw.get("results", [])[:3] if r.get("url")]
+            if (pics or links) and ui.show("web", title=query.strip()[:70], pictures=pics, links=links):
+                parts.append("(Pictures and the sources are on the screen.)")
 
         return "\n".join(parts) if parts else "No results found."
 

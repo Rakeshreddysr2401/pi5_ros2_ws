@@ -96,7 +96,7 @@ def test_a_photo_is_shown_only_with_a_screen(monkeypatch):
     monkeypatch.delenv("LANGROBO_SCREEN", raising=False)
     screen.photo(b"\xff\xd8jpeg"); assert card() is None
     monkeypatch.setenv("LANGROBO_SCREEN", "1")
-    screen.photo(b"\xff\xd8jpeg"); assert card()["image"].startswith("data:image/jpeg;base64,")
+    screen.photo(b"\xff\xd8jpeg"); assert card()["kind"] == "photo" and card()["picture"]["src"].startswith("/img/")
 
 
 def test_an_order_can_be_confirmed_after_a_restart(shop, monkeypatch):

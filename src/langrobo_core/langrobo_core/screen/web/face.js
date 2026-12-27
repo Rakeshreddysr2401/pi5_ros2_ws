@@ -183,7 +183,7 @@ function moveVoice() {
 // ── touch: it looks at the finger, a tap makes it smile, stroking is love ──
 let stroked = 0, finger = null;
 root.addEventListener('pointerdown', e => {
-  if (e.target.closest('form, button')) return;
+  if (e.target.closest('form, button, #talk')) return;      // the conversation is not the face
   awake(); stroked = 0; finger = [e.clientX, e.clientY];
   follow(e);
   feel('happy', 1.4);

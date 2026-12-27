@@ -6,6 +6,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const press = (cls, text, act) => { const b = el('button', cls, text); b.onclick = act; return b; };
 const ICON = {
   Menu: '<circle class="full" cx="5" cy="12" r="1.8"/><circle class="full" cx="12" cy="12" r="1.8"/><circle class="full" cx="19" cy="12" r="1.8"/>',
+  Talk: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+  Face: '<rect x="6" y="7" width="4" height="8" rx="2"/><rect x="14" y="7" width="4" height="8" rx="2"/>',
   Pause: '<path d="M9 6v12M15 6v12"/>', Play: '<path class="full" d="M8 5.5v13l11-6.5z"/>', Next: '<path class="full" d="M6 6v12l9-6z"/><path d="M18 6v12"/>',
 };
 const icon = (name, act, cls = '') => {
@@ -14,8 +16,8 @@ const icon = (name, act, cls = '') => {
   b.innerHTML = `<svg class="icon" viewBox="0 0 24 24">${ICON[name]}</svg>`;
   return b;
 };
-let tap = () => {}, open = () => {}, ahead = 0, rings = [], last = '';
-export const connect = (onTap, onOpen) => { tap = onTap; open = onOpen; };
+let tap = () => {}, open = () => {}, flip = () => {}, ahead = 0, rings = [], last = '';
+export const connect = (onTap, onOpen, onTalk) => { tap = onTap; open = onOpen; flip = onTalk; };
 
 const now = () => Date.now() / 1000 + ahead;                    // the robot's clock, not the phone's
 const left = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`
@@ -45,14 +47,15 @@ function tick() {
 }
 setInterval(() => rings.length && tick(), 500);
 
-export function showStrip(tray, robotTime) {
+export function showStrip(tray, robotTime, talk = { has: false, on: false }) {
   if (robotTime) ahead = robotTime - Date.now() / 1000;
-  const key = JSON.stringify(tray);
+  const key = JSON.stringify([tray, talk]);
   if (key === last) return;
   last = key; rings = [];
   const parts = [];
   if (tray.going) parts.push(press('halt', 'Stop', () => tap('stop')), el('span', 'going room', tray.going));
   else parts.push(icon('Menu', () => open({ kind: 'home', title: 'What shall I do?', places: tray.places || [] }), 'menu quiet-icon'));
+  if (!tray.going && (talk.has || talk.on)) parts.push(icon(talk.on ? 'Face' : 'Talk', flip, 'talk-toggle quiet-icon'));
   (tray.timers || []).slice(0, tray.going || tray.music ? 1 : 3).forEach(t => parts.push(ring(t)));
   if (tray.music) {                               // while driving: Stop and where it goes first, music only a pause
     const { title, paused } = tray.music;

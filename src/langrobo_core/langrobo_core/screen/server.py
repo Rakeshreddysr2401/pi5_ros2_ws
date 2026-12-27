@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import access
+from . import access, images
 from .state import SCREEN, Screen
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,13 @@ def make_app(on_tap: Callable[[str, str], None], screen: Screen = SCREEN) -> Fas
     app.add_middleware(access.Guard, secret=access.key() if access.lan() else "")
 
     app.mount("/web", Fresh(directory=WEB), name="web")
+
+    @app.get("/img/{pid}.jpg")
+    def picture(pid: str):
+        jpeg = images.get(pid)
+        if jpeg is None:
+            raise HTTPException(404)
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.get("/")
     def page():

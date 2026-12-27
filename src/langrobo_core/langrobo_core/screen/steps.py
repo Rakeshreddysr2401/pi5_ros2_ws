@@ -53,10 +53,17 @@ def progress(text: str) -> None:
         pass
 
 
-def follow(stream: Iterable, show: Callable[[str], None]) -> Iterator:
+def follow(stream: Iterable, show: Callable[[str], None], show_ui: Callable[[dict], None] | None = None) -> Iterator:
+    """show: the step words; show_ui: a UI message (screen/ui.py) -- the screen by default, nothing for a turn
+    that is not in the room (Telegram)."""
+    if show_ui is None:
+        from .state import SCREEN
+        show_ui = SCREEN.ui
     for mode, event in stream:
         if mode == "custom":
-            if isinstance(event, dict) and event.get("step"):
+            if isinstance(event, dict) and event.get("type") == "ui":
+                show_ui(event)
+            elif isinstance(event, dict) and event.get("step"):
                 show(str(event["step"]))
             continue
         words = doing((event.get("messages") or [None])[-1])

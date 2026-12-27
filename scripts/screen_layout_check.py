@@ -45,6 +45,11 @@ STATES = [
     ("order", [("find", "biryani"), ("add", "2"), ("review", "")]),
     ("photo", [("photo", "")]), ("timer card", [("timer", "5"), ("click", ".timer")]),
     ("dishes while driving", BUSY + [("find", "biryani")]),
+    ("memory photo", [("photocard", "")]), ("web pictures", [("webcard", "")]),
+    ("conversation", [("talkdemo", ""), ("click", ".talk-toggle")]),
+    ("conversation, listening", [("talkdemo", ""), ("click", ".talk-toggle"), ("listen", "")]),
+    ("conversation, speaking", [("talkdemo", ""), ("click", ".talk-toggle"), ("speak", LONG_SAY)]),
+    ("conversation + photo", [("talkdemo", ""), ("click", ".talk-toggle"), ("click", "last:.bubble .fig")]),
 ]
 FACE_STATES = ("idle", "listening", "thinking, long step", "speaking, long", "feeling happy", "resting",
                "driving, speaking long")
@@ -68,7 +73,7 @@ if (seen($('#clock'))) parts['clock'] = join([$('#clock')]);
 parts['eyes'] = join($$('#eyes .ball, #eyes .heart, #eyes .line, #eyes .ear'));
 parts['mouth'] = join($$('#mouth, #dots circle'));
 const cap = $('#caption'), words = $$('#caption .word');
-if (words.length) { const c = box(cap);
+if (words.length && seen(cap)) { const c = box(cap);
   const shown = join(words.filter(w => { const r = box(w); return r.bottom > c.top + 2 && r.top < c.bottom - 2; }));
   if (shown) parts['words'] = {left: shown.left, right: shown.right, top: Math.max(shown.top, c.top), bottom: Math.min(shown.bottom, c.bottom)};
   const last = box(words[words.length - 1]);
@@ -79,8 +84,14 @@ for (let i = 0; i < names.length; i++) { const a = parts[names[i]];
   if (!inside(a, view)) out.push(`${names[i]} leaves the screen`);
   else if (!inside(a, face)) out.push(`${names[i]} runs out of the face area`);
   for (let j = i + 1; j < names.length; j++) if (hit(a, parts[names[j]])) out.push(`${names[i]} overlaps ${names[j]}`); }
+const talk = $('#talk');
+if (seen(talk)) { const t = box(talk);
+  if (!inside(t, face) || !inside(t, view)) out.push('the conversation runs out of its area');
+  for (const n of names) if (n !== 'top line' && hit(t, parts[n])) out.push(`the conversation overlaps ${n}`);
+  $$('#talk .bubble').forEach((b, i) => { const r = box(b); if (r.left < t.left - tol || r.right > t.right + tol) out.push(`bubble ${i} is wider than the conversation`); });
+  if (talk.scrollHeight > talk.clientHeight + 2 && talk.scrollTop + talk.clientHeight < talk.scrollHeight - 4) out.push('the newest message is not in view'); }
 const strip = $('#strip'); if (seen(strip) && strip.scrollWidth > strip.clientWidth + 2) out.push('the strip is too wide for the screen');
-if (box($('#panel')).width > 2) { const panel = box($('#panel')), card = {};
+if (document.body.classList.contains('open') && box($('#panel')).width > 2 && box($('#panel')).height > 2) { const panel = box($('#panel')), card = {};
   [['header', '#card header'], ['about', '#card .about'], ['list', '#card .list'], ['credit', '#card .credit'],
    ['total', '#card .total'], ['buttons', '#card .actions']].forEach(([n, q]) => { const e = $(q); if (seen(e)) card[n] = join([e]); });
   const cn = Object.keys(card);
@@ -91,7 +102,7 @@ if (box($('#panel')).width > 2) { const panel = box($('#panel')), card = {};
     if (e.scrollWidth > e.clientWidth + 2 && s.textOverflow !== 'ellipsis' && !(+s.webkitLineClamp > 0))
       out.push(`"${e.textContent.slice(0, 24)}" is cut without an ellipsis`); }); }
 const eyes = parts['eyes'];
-if (eyes && box($('#panel')).width <= 2 && !$('#face').classList.contains('sleeping')     // resting eyes are closed on purpose
+if (eyes && !document.body.classList.contains('open') && !$('#face').classList.contains('sleeping')     // resting eyes are closed on purpose
     && (eyes.right - eyes.left) < face.width * .22 && (eyes.bottom - eyes.top) < face.height * .2)
   out.push('the eyes are small for the screen');
 return out;
@@ -131,8 +142,10 @@ class Browser:
     def click(self, css):
         """Tap like a finger: at the centre of what `css` names, which must be on screen and on top there.
         Returns why it could not, or "" (when it could not, it taps by script to carry on)."""
+        last, css = css.startswith("last:"), css.removeprefix("last:")   # "last:<css>": the last match (the newest)
+        pick = f"[...document.querySelectorAll({json.dumps(css)})].{'at(-1)' if last else 'at(0)'}"
         for _ in range(4):                                   # a part redrawn this instant is not a fault: try again
-            where = self.js(f"""const e = document.querySelector({json.dumps(css)}); if (!e) return 'missing';
+            where = self.js(f"""const e = {pick}; if (!e) return 'missing'; e.scrollIntoView({{block: 'nearest'}});
             const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
             if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return 'off the screen';
             const top = document.elementFromPoint(x, y);
@@ -149,7 +162,7 @@ class Browser:
             self.rq("DELETE", f"/session/{self.sid}/actions")
             return ""
         if where != "missing":
-            self.js(f"document.querySelector({json.dumps(css)}).click(); return 1")
+            self.js(f"{pick}.click(); return 1")
         return f"{css} cannot be tapped: {where}"
 
     def shot(self, path):
@@ -180,7 +193,7 @@ def run(url, size, shots, looks):
                 if look != looks[0] and name not in FACE_STATES:
                     continue
                 tap(b, "reset", ""); time.sleep(.35)
-                if b.js("return document.body.classList.contains('open')"):   # a card the page opened itself (menu)
+                if b.js("return document.body.classList.contains('open') || document.body.classList.contains('talking')"):   # the page's own views
                     b.go(url + "/"); time.sleep(1.2)
                 found = []
                 for action, value in steps:

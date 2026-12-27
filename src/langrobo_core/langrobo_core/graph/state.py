@@ -1,9 +1,12 @@
-from typing import Optional
+from typing import Annotated, Optional
 
 from langgraph.graph import MessagesState
+from langgraph.graph.ui import ui_message_reducer
 
 
 class AgentState(MessagesState):
+    # What the turn showed on the screen: LangGraph UI messages (screen/ui.py, push_ui_message).
+    ui: Annotated[list, ui_message_reducer]
     active_agent: str
     agent_turn_visits: dict
     # How many times each agent NODE has executed this turn. Guards against an

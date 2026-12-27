@@ -318,6 +318,15 @@ def describe(result: dict) -> str:
 from langchain_core.tools import tool  # noqa: E402
 
 
+def _show_found(result: dict) -> None:
+    """The photo the answer came from, with the thing boxed, on the screen (if there is one)."""
+    from .. import screen
+    rec = _photos.get(result["photo"]) if result.get("ok") and result.get("photo") is not None else None
+    if rec and screen.enabled():
+        screen.photo(rec["jpeg"], title=f"Photo {rec['n']}, {describe_age(result.get('age_s') or 0)}",
+                     box=result.get("box"), seconds=60)
+
+
 @tool
 def ask_photos(question: str) -> str:
     """Answer a question from every photo the robot took this session, without moving or looking again: which photo shows it, how long ago, and how far and which way it is from here now.
@@ -325,7 +334,9 @@ def ask_photos(question: str) -> str:
     "what was under the bed?". It checks the photos only: something not in
     any of them may still be in the room -- to check, look again or search."""
     try:
-        return describe(ask(question))
+        result = ask(question)
+        _show_found(result)
+        return describe(result)
     except Exception as e:
         logger.warning("ask_photos failed: %s", e)
         return (f"I couldn't check my photos just now (vision model error: "

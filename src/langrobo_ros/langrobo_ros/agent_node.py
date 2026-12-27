@@ -1288,6 +1288,7 @@ class AgentNode(Node):
             interrupted = False
             logged = len(messages) - 1   # the turn's own message is logged once, below
             show_step = (lambda s: None) if telegram or quiet else screen.SCREEN.step
+            show_ui = (lambda item: None) if telegram or quiet else screen.SCREEN.ui
             for event in steps.follow(self._graph.stream(
                 {"messages": messages, "active_agent": incoming_agent,
                  # "system" marks proactive turns (quiet-hours gate in the
@@ -1302,7 +1303,7 @@ class AgentNode(Node):
                      text, "system" if is_system else self._turn_channel,
                      self._last_spoke_ts, time.time())},
                 config=run_config,
-                stream_mode=["values", "custom"]), show_step):
+                stream_mode=["values", "custom"]), show_step, show_ui):
                 if self._turn_interrupt.is_set():
                     # Barge-in: a newer utterance is waiting. Abandon this turn
                     # at the step boundary — drop any partial speech so

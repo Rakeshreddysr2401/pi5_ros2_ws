@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import os
+import threading
 import urllib.request
 
 logger = logging.getLogger(__name__)
@@ -183,6 +184,26 @@ except Exception:                                    # tests without langchain
         return f
 
 
+PHOTOS_URL = (os.environ.get('LANGROBO_FRAME_MEMORY_PHOTOS_URL') or URL.rsplit(':', 1)[0] + ':8094').rstrip('/')
+
+
+def show_sighting(thing: str, ans: dict | None) -> None:
+    """The frame it was seen in, the thing boxed, on the screen. Fetched in the background: the spoken answer
+    does not wait for the picture."""
+    from .. import screen
+    if not (ans and ans.get('frame_id') is not None and screen.enabled()):
+        return
+
+    def fetch():
+        try:
+            jpeg = urllib.request.urlopen(f"{PHOTOS_URL}/frame/{ans['frame_id']}.jpg", timeout=10).read()
+            screen.photo(jpeg, title=f"Where I saw {thing.strip()}"[:60], box=ans.get('box'),
+                         text=_age(ans.get('age_s')), seconds=60)
+        except Exception as e:
+            logger.info('frame memory: no photo to show: %s', e)
+    threading.Thread(target=fetch, daemon=True, name='sighting_photo').start()
+
+
 @tool
 def last_seen(thing: str) -> str:
     """Where is something the robot has SEEN (on any day), without moving: how long ago, how far and which way
@@ -191,4 +212,5 @@ def last_seen(thing: str) -> str:
     To actually go there, the navigate agent's approach_described_object does that."""
     from . import _bridge
     ans, raw = sighting(_bridge.get(), thing)
+    show_sighting(thing, ans)
     return where_text(thing, ans, raw)

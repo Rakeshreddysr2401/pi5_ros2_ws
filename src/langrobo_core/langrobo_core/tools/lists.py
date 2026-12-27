@@ -5,7 +5,7 @@ from typing import Literal
 
 from langchain_core.tools import tool
 
-from .. import screen
+from ..screen import ui
 from ..services import lists
 
 
@@ -26,7 +26,7 @@ def household_list(action: Literal["add", "remove", "show", "clear"], items: str
     try:
         return _answer(action, items, lname)
     finally:                                   # the list as it is now, on the screen (if there is one)
-        screen.show({"kind": "list", "title": f"{lname[:1].upper()}{lname[1:]} list", "items": lists.show(lname)}, seconds=60)
+        ui.show("list", title=f"{lname[:1].upper()}{lname[1:]} list", items=lists.show(lname))
 
 
 def _answer(action, items, lname):

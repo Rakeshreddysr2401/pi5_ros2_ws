@@ -27,6 +27,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--eye); outli
         display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top) minmax(0, 1fr) var(--words) var(--bar);
         --top: 56px; --bar: 78px; --words: 120px;
         transition: --eye .45s, --eye-light .45s, --eye-deep .45s, grid-template-rows .5s cubic-bezier(.4, 0, .2, 1); }
+#face > * { grid-column: 1; }               /* one column: parts that share rows (talk, eyes, words) stack, never side by side */
 #face.quiet { --words: 0px; }
 #face.sleeping { --words: 150px; }
 #eyes { grid-row: 2; width: 100%; height: 100%; min-height: 0; max-width: 700px; justify-self: center; overflow: visible; }
@@ -128,6 +129,40 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
 .sleeping .quiet-icon { display: none !important; }
 .open #strip > :not(.halt) { display: none; }                  /* Stop stays, whatever is open */
 
+/* ── the conversation (web/talk.js): over the eyes' and words' rows, the top line and the strip stay ── */
+#talk { grid-row: 2 / 4; min-height: 0; display: none; flex-direction: column; gap: 10px; overflow: auto; scrollbar-width: none;
+        padding: 6px 2px 10px; overscroll-behavior: contain; }
+#talk::-webkit-scrollbar { display: none; }
+.talking #talk { display: flex; }
+.talking #eyes, .talking #caption, .talking .float { visibility: hidden; }
+.talking #face #strip { opacity: 1 !important; pointer-events: auto !important; }   /* the way back stays, whatever the face does */
+#talk .empty { margin: auto; color: var(--dim); }
+.bubble { max-width: 84%; padding: 10px 14px; border-radius: 18px; font-size: 20px; line-height: 1.32; flex: none; }
+.bubble p { overflow-wrap: anywhere; }
+.bubble.you { align-self: flex-end; background: var(--soft); color: #c9c6c0; border-bottom-right-radius: 6px; }
+.bubble.kino { align-self: flex-start; background: #ffffff0c; border-bottom-left-radius: 6px; }
+.bubble .tap { cursor: pointer; }
+.bubble > * + * { margin-top: 8px; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mini { font-size: 17px; color: var(--dim); }
+.mini b { color: var(--ink); font-weight: 500; margin-right: 8px; }
+.src { flex-basis: 100%; color: var(--dim); font-size: 14px; }
+
+/* ── pictures: what it saw or found; the box points at the thing ── */
+.fig { position: relative; overflow: hidden; border-radius: 12px; background: var(--soft); flex: none; }
+.fig img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fig .box { position: absolute; border: 3px solid var(--eye); border-radius: 6px; box-shadow: 0 0 0 2px #000a, 0 0 18px var(--eye); }
+.fig .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 10px 6px; font-size: 15px;
+            background: linear-gradient(transparent, #000c); }
+.fig.thumb { width: 116px; height: 82px; }
+.fig.big img { height: auto; object-fit: contain; }
+.fig.big { width: 100%; }
+.pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.fig.tile { aspect-ratio: 4 / 3; }
+.link { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--hair); }
+.link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link small { color: var(--dim); font-size: 15px; }
+
 /* ── cards: the second column ── */
 #panel { width: 0; overflow: hidden; background: var(--panel); transition: width .5s cubic-bezier(.4, 0, .2, 1); }
 .open #panel { width: 60%; }
@@ -202,6 +237,8 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
   .credit { font-size: 14px; padding: 2px 0 6px; }
   #card h3 { font-size: 15px; margin: 8px 0 5px; }
   .grid button { min-height: 52px; }
+  .bubble { font-size: 17px; padding: 8px 12px; }
+  .fig.thumb { width: 96px; height: 68px; }
 }
 @media (max-height: 380px) and (orientation: landscape) {      /* a slightly shorter phone screen */
   #face { --top: 40px; --bar: 58px; --words: 64px; }
@@ -211,10 +248,10 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
 @media (max-height: 280px) {              /* the phone on its side, before full screen (Chrome: 761x209) */
   body { font-size: 16px; }
   button { min-height: 44px; padding: 0 10px; }
-  #face { --top: 28px; --bar: 50px; --words: 36px; padding: 0 12px; }
+  #face { --top: 28px; --bar: 50px; --words: 32px; padding: 0 12px; }
   #face.sleeping { --words: 60px; }
   .open #face { --words: 40px; }
-  body:not(.busy) #face:not(.idle) { --bar: 0px; }            /* an empty strip gives its row to the eyes */
+  body:not(.busy):not(.talking) #face:not(.idle) { --bar: 0px; }   /* an empty strip gives its row to the eyes */
   #caption.more { mask-image: none; -webkit-mask-image: none; }   /* one line: no fade */
   #state, .open #state { font-size: 15px; }
   #state .icon { width: 18px; height: 18px; }
@@ -242,6 +279,9 @@ body:not(.busy) #face:not(.idle) #strip { opacity: 0; pointer-events: none; }
   .credit { font-size: 12px; padding: 0 0 2px; }
   #card h3 { font-size: 13px; margin: 4px 0 3px; }
   .grid button { min-height: 44px; }
+  .bubble { font-size: 15px; padding: 6px 10px; }
+  .fig.thumb { width: 72px; height: 50px; }
+  .mini { font-size: 14px; }
 }
 @media (max-width: 600px) {               /* a phone held upright */
   body { flex-direction: column; }

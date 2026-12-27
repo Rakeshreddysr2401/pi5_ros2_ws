@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
+import uuid
 
 FACES = ("idle", "listening", "thinking", "speaking", "sleeping")
 FEELINGS = ("happy", "love", "surprised", "sad", "worried", "confused")      # as in web/face.js
@@ -20,7 +22,7 @@ class Screen:
         self._until = 0.0
         self._now = {"v": 0, "face": "idle", "caption": "", "card": None, "brief": False,
                      "feeling": None, "turn": 0.0, "tray": {},
-                     "step": ""}
+                     "step": "", "talk": []}
 
     def _set(self, **new):
         with self._lock:
@@ -58,6 +60,41 @@ class Screen:
         if new != self._now["tray"]:
             self._set(tray=new)
 
+    # ── the conversation: what was said, and what was shown with it (web/talk.js) ──
+    TALK = 12
+
+    def _talk(self, change) -> None:
+        with self._lock:
+            talk = [dict(e) for e in self._now["talk"]]
+            change(talk)
+            self._now = {**self._now, "talk": talk[-self.TALK:], "v": self._now["v"] + 1}
+
+    def you(self, text: str) -> None:
+        """Somebody said or typed this to the robot."""
+        words = re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", text or "").strip()
+        words = re.sub(r"^(hey\s+)?kino[,!.]?\s*", "", words, flags=re.I)
+        if words:
+            self._talk(lambda t: t.append({"id": uuid.uuid4().hex[:8], "who": "you", "text": words[:300], "items": []}))
+
+    def _kino(self, t: list) -> dict:
+        if not t or t[-1]["who"] != "kino":
+            t.append({"id": uuid.uuid4().hex[:8], "who": "kino", "text": "", "items": []})
+        return t[-1]
+
+    def said(self, text: str) -> None:
+        """The robot spoke this (sentence by sentence, as the speaker gets it)."""
+        def add(t):
+            e = self._kino(t)
+            e["text"] = f"{e['text']} {text}".strip()[-600:]
+        if text.strip():
+            self._talk(add)
+
+    def ui(self, item: dict) -> None:
+        """A UI message (screen/ui.py): beside the face, and in the conversation."""
+        name, props = item.get("name"), dict(item.get("props") or {})
+        self.show({"kind": name, **props}, (item.get("metadata") or {}).get("seconds", CARD_S))
+        self._talk(lambda t: self._kino(t)["items"].append({"name": name, "props": props}))
+
     def say(self, text: str) -> None:
         self.face("speaking", text, brief=True)
 
@@ -87,6 +124,7 @@ class Mood:
 
     def heard(self, text: str) -> None:
         self.words["thinking"] = text[:200]
+        self.screen.you(text)
 
     def caught(self) -> None:
         """It has the sentence and is writing it down: say so before the thinking starts."""
@@ -98,6 +136,7 @@ class Mood:
             self.screen.step("")
 
     def saying(self, text: str) -> None:
+        self.screen.said(text)
         self.words["speaking"] = " ".join(f"{self.words['speaking']} {text}".split()[-34:])
         if self.on.get("speaking"):
             self._draw()
@@ -111,8 +150,9 @@ SCREEN = Screen()
 face, feel, say, show = SCREEN.face, SCREEN.feel, SCREEN.say, SCREEN.show
 
 
-def photo(jpeg: bytes, title: str = "What I see", seconds: float = 25.0) -> None:
-    """Show a picture beside the face, if there is a screen."""
+def photo(jpeg: bytes, title: str = "What I see", seconds: float = 25.0, box=None, text: str = "") -> None:
+    """Show a picture beside the face and in the conversation, if there is a screen. box: pixels (x0, y0, x1, y1)."""
     if enabled():
-        import base64
-        show({"kind": "photo", "title": title, "image": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}, seconds)
+        from . import images, ui
+        ui.show("photo", seconds=seconds, title=title, text=text,
+                picture={"src": images.put(jpeg), "box": images.box_fractions(jpeg, box)})

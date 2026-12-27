@@ -1,10 +1,11 @@
 // Joins the page to the brain: what to show comes in on /events, taps go out to /tap.
 import { awake, feel, setMode, turn, words as wordsShown } from './face.js';
-import { enable, onTap, show } from './cards.js';
+import { enable, onTap, setKey, show } from './cards.js';
+import { newest as newestTalk, onOpen, render as renderTalk } from './talk.js';
 import { connect, showStrip } from './tray.js';
 
 const caption = document.querySelector('#caption');
-let shown = 'null', felt = null, done;
+let shown = 'null', felt = null, done, lastTalk = '[]';
 
 // A phone brings its private key in the link, once; then it keeps it. (On the robot itself no key is needed.)
 const KEEP = 'kinoKey', link = new URL(location.href);
@@ -16,6 +17,7 @@ try {
     history.replaceState(null, '', link);
   } else key = localStorage.getItem(KEEP) || '';
 } catch { /* storage is off: the key stays in the address */ }
+setKey(key);
 
 async function tap(action, value = '') {
   awake();
@@ -41,7 +43,19 @@ onTap((action, value) => {
   if (own) { own = false; show(null); if (action === 'close') return; }
   tap(action, value);
 });
-connect(tap, openOwn);
+// The conversation view (web/talk.js) instead of the eyes; back to the face by itself after a quiet minute.
+let talking = false, talkEnds, talkHas = false, lastTray = {}, lastT = 0;
+function setTalking(on) {
+  talking = on;
+  document.body.classList.toggle('talking', on);
+  if (on) newestTalk();
+  clearTimeout(talkEnds);
+  if (on) talkEnds = setTimeout(() => setTalking(false), 60000);
+  showStrip(lastTray, lastT, { has: talkHas, on: talking });
+}
+document.querySelector('#talk').addEventListener('pointerdown', () => { if (talking) setTalking(true); });
+connect(tap, openOwn, () => setTalking(!talking));
+onOpen(openOwn);
 
 // The words' row has a fixed height: keep the newest words in view, and fade the older ones at the top.
 function newest() {
@@ -88,7 +102,12 @@ events.onmessage = e => {
   if (n !== felt && felt !== null && n) feel(now.feeling.name, now.feeling.seconds);
   felt = n;
   const card = JSON.stringify(now.card);
-  showStrip(now.tray || {}, now.t);
+  talkHas = (now.talk || []).length > 0;
+  if (talking && JSON.stringify(now.talk) !== lastTalk) setTalking(true);        // something new: stay
+  lastTalk = JSON.stringify(now.talk);
+  renderTalk(now.talk || []);
+  lastTray = now.tray || {}; lastT = now.t;
+  showStrip(lastTray, lastT, { has: talkHas, on: talking });
   if (card !== shown) { shown = card; own = false; show(now.card); } else if (!own) enable(now.face !== 'thinking');
   if (now.brief) {                                // nobody will report the end of this sentence
     if (parent !== window) parent.postMessage({ kino: now.caption }, location.origin);

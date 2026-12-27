@@ -57,6 +57,24 @@ A tool shows its card from its own data with `screen.show`, never by reading the
 `screen.show({"kind": "notice", "title": "...", "text": "..."})`, a picture with `screen.photo(jpeg)`, a feeling
 with `screen.feel("happy")`.
 
+## Showing things: photos, web pictures, lists, places (2026-12-27)
+A tool shows what it found with `screen.ui.show(kind, **fields)`. Kinds and their fields are checked in `screen/ui.py`
+(`COMPONENTS`: photo, web, list, places, notice); the page draws them in `web/cards.js` (`KINDS`) and small in the
+conversation (`web/talk.js` `SMALL`). Inside a graph run the item is a **LangGraph UI message**
+(`push_ui_message`): it goes out on the custom stream, which `screen/steps.py` hands to the screen, and into the
+turn's state under `ui` (`graph/state.py`). Outside a run (a tap, a thread) it goes to the screen directly.
+No model call: the tool shows from its own data and tells the model in words ("the photo is on the screen").
+- `last_seen`: the frame from the Mac's memory where it saw the thing, the thing boxed (fetched in the background).
+- `ask_photos`: the photo from the photo log the answer came from, boxed. `look()`: what the camera sees.
+- web search (Tavily): pictures (`include_images`, only with a screen) and the sources.
+- `household_list`, `list_saved_locations`: the list, the places (tap one to go).
+Pictures of our own are kept a short while and served as `/img/<id>.jpg` (`screen/images.py`, key needed).
+
+**The conversation** (the speech-bubble button in the strip): what was said and shown, newest at the bottom:
+your words (as heard, `Mood.heard`), KINO's (as spoken, `Mood.saying`), and the photos and lists small inside;
+a tap opens one full size. It goes back to the face after a quiet minute. A Telegram turn does not show on the
+robot's screen (`agent_node`: `show_ui` is a no-op for it).
+
 ## See it without the robot
 `python3 scripts/screen_demo.py` on the Pi (pretend restaurant, pretend robot; buttons for every face, feeling and
 card; `/demo?mm=<laptop screen width in mm>` shows it at real size). `LANGROBO_SCREEN_PORT=8096` runs a copy beside
@@ -71,13 +89,14 @@ robot, and Stop, music and timers reach it; nothing else is sent:
 | `langrobo_core/screen/server.py` | the page, live updates (`/events`), taps (`/tap`) |
 | `langrobo_core/screen/access.py` | who may use it: this machine, or a phone with the key |
 | `langrobo_core/screen/steps.py` | "Searching the web": from LangGraph's stream, no model call |
+| `langrobo_core/screen/ui.py`, `images.py` | what a tool shows (checked kinds, LangGraph UI messages); its pictures |
 | `langrobo_core/screen/tray.py` | the strip's content and buttons |
 | `langrobo_core/screen/web/` | `index.html`, `style.css` (all colours, the rows), `face.js` (`MODES`, `FEELINGS`), `cards.js`, `tray.js`, `main.js` |
 | `langrobo_ros/screen_link.py` | robot topics -> screen, screen -> robot |
 | `langrobo_core/confirm.py` | one question waiting for yes / no by voice, screen or Telegram |
 | `langrobo_core/food/taps.py` | what the food buttons do |
 
-Tests: `tests/test_screen.py`, `test_screen_tray.py`, `test_screen_steps.py`, `test_confirm.py`,
+Tests: `tests/test_screen.py`, `test_screen_ui.py`, `test_screen_tray.py`, `test_screen_steps.py`, `test_confirm.py`,
 `test_telegram_buttons.py`.
 
 ## LangGraph
