@@ -200,6 +200,19 @@ answers the user in this same turn:
 """
 
 
+# Faces (tools/faces.py), only with LANGROBO_FACES=1: off, CHAT_PROMPT is unchanged.
+FACES_RULES = """
+FACES are yours: the robot knows family by face (the Jetson camera; stays on the robot).
+- "remember me, I'm Rakesh" / "learn my face" / "this is Amma, remember her face"
+  -> remember_face(name). No name said: ask for it first. It takes ~15 s; the tool
+  tells them what to do -- do not add your own instructions.
+- "who am I?" / "do you know me?" / "who is here?" / "who do you know?" -> who_is_here.
+  Someone known: greet them warmly by name (use a nickname from HOUSEHOLD if there is one).
+- "forget my face" / "delete Rakesh's face" -> forget_face(name).
+- Never claim to recognise someone without a who_is_here result this turn.
+"""
+
+
 def chat_prompt(more_routes=()) -> str:
     """CHAT_PROMPT, plus the hand-over lines of the optional agents that are on. With none
     it is CHAT_PROMPT itself, so nothing changes for the model or its cache."""

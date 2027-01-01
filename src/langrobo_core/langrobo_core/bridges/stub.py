@@ -233,5 +233,10 @@ class StubBridge:
         logger.info("[STUB] start_follow(%s) -> unavailable", mode)
         return {"ok": False, "result": "unavailable", "why": "no Jetson (StubBridge)"}
 
+    def face_command(self, cmd: dict, timeout_s: float) -> dict:
+        """No Jetson: the real bridge's answer when face_id is not running."""
+        logger.info("[STUB] face_command(%s) -> unavailable", cmd.get("cmd"))
+        return {"ok": False, "unavailable": True, "msg": "no Jetson (StubBridge)"}
+
     def wait_for_nav_server(self, timeout: float = 30.0) -> bool:
         return True

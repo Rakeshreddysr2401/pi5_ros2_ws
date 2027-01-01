@@ -44,7 +44,7 @@ from typing import Callable, Optional
 
 from . import prompts
 from .agent_ids import AGENT_IDS, OPTIONAL, ROUTABLE
-from .tools import CHAT_TOOLS, FOLLOW_ENABLED, LOCAL_AGENT_TOOLS, NAVIGATE_TOOLS
+from .tools import CHAT_TOOLS, FACES_ENABLED, FOLLOW_ENABLED, LOCAL_AGENT_TOOLS, NAVIGATE_TOOLS
 
 
 # ── Dynamic prompt tails ─────────────────────────────────────────────────────
@@ -147,7 +147,8 @@ _SPECS: tuple[AgentSpec, ...] = (
         description="general questions, web search, the time, robot status, messages, reminders, lists, music, memory, what the robot saw earlier, and anything not about what the camera sees now or about moving",
         examples=["what's the weather?", "tell me a joke", "what time is it?",
                   "how are you doing?", "message mom that I'll be late"],
-        prompt=prompts.chat_prompt([m.CHAT_ROUTE for m in _OPTIONAL]),
+        prompt=prompts.chat_prompt([m.CHAT_ROUTE for m in _OPTIONAL])
+               + (prompts.FACES_RULES if FACES_ENABLED else ""),
         tools=CHAT_TOOLS,
         slot=0,
         sticky=True,
@@ -174,7 +175,11 @@ _SPECS: tuple[AgentSpec, ...] = (
             "can we go to the movies tonight", "shall we go out for dinner",
             "should I go to the gym today", "I am going to the office tomorrow",
             "let's go to the beach this weekend", "can I go to the park later",
-            "do you think I should go to the doctor", "we are going to the temple on sunday"),
+            "do you think I should go to the doctor", "we are going to the temple on sunday")
+            # faces (tools/faces.py) -- chat's, only with LANGROBO_FACES=1
+            + (("who am I", "do you know me", "remember my face", "remember me I am Rakesh",
+                "learn my face", "forget my face", "who do you know", "do you recognise me")
+               if FACES_ENABLED else ()),
     ),
     AgentSpec(
         name="local_agent",

@@ -251,6 +251,13 @@ class ROS2Bridge:
         node.create_subscription(String, "/follow/status",
                                  lambda m: self._on_status(m, self._follow_status, "req"), 10)
 
+        # faces: who is who (Jetson perception/nodes/face_id_node.py, 2027-01-01).
+        # A command carries an "id"; face_id answers once on /vision/face_result with it.
+        self._face_cmd_pub = node.create_publisher(String, "/vision/face_cmd", 10)
+        self._face_waiting: dict[str, list] = {}          # id -> [threading.Event, answer]
+        self._face_lock = threading.Lock()
+        node.create_subscription(String, "/vision/face_result", self._on_face_result, 10)
+
         # tts_node's speaking state (half-duplex: the mic is muted while True)
         node.create_subscription(Bool, "/voice/tts_speaking", self._on_speaking, 10)
 
@@ -1245,6 +1252,38 @@ class ROS2Bridge:
                 self._reach_status.pop(key, None)
 
     # ── Follow me (Jetson follow_node) ─────────────────────────────────────
+    def _on_face_result(self, msg) -> None:
+        try:
+            data = json.loads(msg.data)
+        except (json.JSONDecodeError, TypeError):
+            return
+        with self._face_lock:
+            slot = self._face_waiting.get(data.get("id"))
+        if slot is not None:
+            slot[1] = data
+            slot[0].set()
+
+    def face_command(self, cmd: dict, timeout_s: float) -> dict:
+        """Send one command to the Jetson's face_id (enroll / forget / list / who) and WAIT
+        for its answer: {"ok", "msg", ...} as face_id_node.py sends it, or
+        {"ok": False, "unavailable": True, "msg": why} when nobody answers."""
+        if self._face_cmd_pub.get_subscription_count() == 0:
+            return {"ok": False, "unavailable": True,
+                    "msg": "face recognition is not running on the Jetson (./rover face)"}
+        key = f"pi-{time.monotonic_ns()}"
+        slot = [threading.Event(), None]
+        with self._face_lock:
+            self._face_waiting[key] = slot
+        try:
+            self._face_cmd_pub.publish(String(data=json.dumps({**cmd, "id": key})))
+            if not slot[0].wait(timeout_s):
+                return {"ok": False, "unavailable": True,
+                        "msg": "face recognition on the Jetson did not answer"}
+            return slot[1]
+        finally:
+            with self._face_lock:
+                self._face_waiting.pop(key, None)
+
     FOLLOW_START_WAIT_S = 7.0   # follow_node waits 3 s for a person, +1 s for no people at all
     FOLLOW_SILENT_S = 10.0      # follow_node reports at 2 Hz while following
 

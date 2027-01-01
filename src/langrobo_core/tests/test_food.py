@@ -269,7 +269,7 @@ def brain(food):
             "g=set(build_graph().get_graph().nodes);"
             "print(json.dumps([SLOTS, SPECS['chat'].prompt==prompts.CHAT_PROMPT, 'food' in g, 'food' in SPECS['chat'].prompt,"
             "handover.args_schema.model_json_schema()['properties']['next_agent']['enum']]))")
-    env = {**os.environ, "LANGROBO_FOOD": food}
+    env = {**os.environ, "LANGROBO_FOOD": food, "LANGROBO_FACES": "0"}   # one switch at a time
     return json.loads(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
                                      check=True).stdout.splitlines()[-1])
 

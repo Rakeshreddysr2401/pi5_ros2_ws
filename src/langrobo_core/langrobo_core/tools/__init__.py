@@ -31,6 +31,7 @@ from .telegram import TELEGRAM_TOOLS, send_telegram_photo
 from .room_voice import say_in_room
 from .web import WEB_TOOLS
 from .follow import FOLLOW_ENABLED, follow_person
+from .faces import FACE_TOOLS, FACES_ENABLED, who_is_here
 
 # Bound only when there are servos to drive. The ESP32 firmware has three
 # subscriptions and none of them are servos (see movement.PAN_TILT_ENABLED), so
@@ -62,7 +63,7 @@ FOLLOW_TOOLS = [follow_person] if FOLLOW_ENABLED else []
 # chat only: Telegram turns and every [SYSTEM] arrival turn enter here.
 CHAT_TOOLS = ([get_current_time, get_robot_status, last_seen, ask_photos, handover] + WEB_TOOLS
               + TELEGRAM_TOOLS + [say_in_room] + AUDIO_TOOLS + REMINDER_TOOLS + LIST_TOOLS
-              + MEMORY_TOOLS + [ask_user])
+              + MEMORY_TOOLS + [ask_user] + FACE_TOOLS)
 
 # local_agent — the only multimodal agent. look() puts the current camera
 # frame into the conversation as an image; keep_images in its AgentSpec is
@@ -72,7 +73,9 @@ CHAT_TOOLS = ([get_current_time, get_robot_status, last_seen, ask_photos, handov
 # invention. It is read-only and never turns the robot -- driving to a
 # thing is navigate's job (approach_described_object).
 # ask_photos: something seen EARLIER, from every photo of the session, read-only.
-LOCAL_AGENT_TOOLS = [look, look_toward, locate_object, last_seen, ask_photos, handover] + HEAD_TOOLS + TELEGRAM_TOOLS
+# who_is_here (tools/faces.py, LANGROBO_FACES=1): "who is in front of you?" names people by face.
+LOCAL_AGENT_TOOLS = ([look, look_toward, locate_object, last_seen, ask_photos, handover] + HEAD_TOOLS
+                     + TELEGRAM_TOOLS + ([who_is_here] if FACES_ENABLED else []))
 
 # navigate — everything that moves the wheels.
 # get_robot_status: "where are you now?" / "did you get there?" right after a
