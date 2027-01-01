@@ -15,6 +15,7 @@ Code comments name these files without a path ("see OPERATIONS.md"): they are al
 | [TELEGRAM.md](TELEGRAM.md) | chat with the robot from a phone |
 | [SCREEN.md](SCREEN.md) | KINO's face on a phone or a small display; what it found (photos, web pictures, lists); the conversation; questions it waits on (`ask_user`); Stop, timers, music |
 | [plans/SCREEN_PHASE3.md](plans/SCREEN_PHASE3.md) | next: place and restaurant cards (planned, owner decisions first) |
+| [FACES.md](FACES.md) | who is who: remember / recognise / forget family faces by voice, a hello by nickname when they walk up |
 | [FOOD.md](FOOD.md) | ordering food (optional agent, off; Swiggy refuses local clients for now) |
 | [TODO.md](TODO.md) | open items |
 

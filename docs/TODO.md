@@ -1,5 +1,18 @@
 # TODO — pending on-device work
 
+## 2027-01-01 — KINO knows the family; less CPU (LIVE, branch `kino_0.11.0`)
+
+[FACES.md](FACES.md). Live with `LANGROBO_FACES=1`, `LANGROBO_FACE_ADMINS=Rakesh` (`.env`; backup
+`.env.bak-2027-01-01-faces`). Jetson side: `./rover face` (face_id, watching at 1 Hz).
+- Done: "remember me / who am I / forget my face" (owner voice-tested: "You are Rakesh"); nickname in
+  `~/.langrobo/people.json` (Rakesh -> Rakhi) and the core fact "Rakesh (nickname Rakhi) is the owner and boss
+  of KINO."; hello to family walking up (pretend event -> "Good afternoon, Rakhi!").
+- Brain idle CPU 27.8 -> 10.8 % (`33c2191`: the TF listener on its own node + thread; lookups unchanged).
+  Pi total 21 -> 10 % busy. LangGraph Studio now starts only on demand (Jetson `./rover studio`).
+- **Owner:** walk up to KINO after 2+ minutes away (expect "Good morning, Rakhi!"); enrol the family.
+- Next: reminders for a person when KINO sees them; voice ID.
+- Pushed to GitHub 2027-01-01: `kino_0.10.0_family`, `kino_0.11.0` (not merged).
+
 ## 2026-12-27 — the face on a phone (LIVE, branch `kino_0.9.0_food`, food off)
 
 [SCREEN.md](SCREEN.md), [FOOD.md](FOOD.md). Live since 10:24 with `LANGROBO_SCREEN=1`, `LANGROBO_SCREEN_LAN=1`;
