@@ -24,6 +24,7 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from . import _bridge
+from ..services import greeter as _people
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +72,12 @@ def _who() -> dict:
 
 
 @tool
-def remember_face(name: str, state: Annotated[dict | None, InjectedState] = None) -> str:
+def remember_face(name: str, nickname: str = "",
+                  state: Annotated[dict | None, InjectedState] = None) -> str:
     """Learn the face of the person in front of the robot, under their name, so the robot knows
     them from now on. Use for "remember me, I'm Rakesh", "remember my face", "this is my mom,
-    remember her face", "learn my face". name: what to call them, as they said it. It takes about
+    remember her face", "learn my face". name: their name, as they said it; nickname: only if they
+    said one ("call me Rakhi"). Said again by someone already known, it adds views. It takes about
     15 seconds of them looking at the camera; this tool tells them what to do. No name said: ask
     their name first, do not guess."""
     name = " ".join((name or "").split()).strip(" .,!?")
@@ -95,7 +98,9 @@ def remember_face(name: str, state: Annotated[dict | None, InjectedState] = None
         why = res.get("msg") or "I could not see a face clearly"
         _show("Couldn't save the face", why)
         return f"I couldn't save {name}'s face: {why}. Say \"remember me\" to try again."
-    _show(f"Hi {name}!", "I'll know you from now on.")
+    if nickname.strip():
+        _people.set_person(name, nickname=nickname)
+    _show(f"Hi {_people.call_name(name)}!", "I'll know you from now on.")
     logger.info("faces: learnt %s (%s looks kept)", name, res.get("samples"))
     return (f"Saved {name}'s face ({res.get('samples')} views). From now on I'll know {name} when they "
             f"are in front of me, about an arm's length to a metre away.")
@@ -111,7 +116,7 @@ def who_is_here(state: Annotated[dict | None, InjectedState] = None) -> str:
         return f"I can't tell who anyone is right now: {w.get('msg')}."
     known = ", ".join(w["known"]) if w["known"] else "nobody yet"
     names, faces = w["names"], w["faces"]
-    people = [n for n in names if n != GUEST]
+    people = [_people.describe(n) for n in names if n != GUEST]
     if people:
         strangers = faces - len(people)
         more = f", and {strangers} face I don't know" if strangers == 1 else (
@@ -149,6 +154,7 @@ def forget_face(name: str = "", state: Annotated[dict | None, InjectedState] = N
         return "Forgetting a face has to be asked in person, in front of my camera."
     res = bridge.face_command({"cmd": "forget", "name": target}, timeout_s=5.0)
     if res.get("ok"):
+        _people.forget_person(target)
         _show("Face forgotten", f"{target}'s face is deleted from this robot.")
         return f"Done -- I've deleted {target}'s face. I won't recognise {target} any more."
     return f"I couldn't forget that face: {res.get('msg') or 'no answer'}."

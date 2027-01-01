@@ -122,3 +122,22 @@ def test_forget_is_refused_from_telegram(jetson):
     jetson.in_view = ["Rakesh"]
     assert "in person" in call(faces.forget_face, TELEGRAM, name="Rakesh")
     assert jetson.known == ["Rakesh"]
+
+
+def test_who_says_what_to_call_them(jetson, tmp_path, monkeypatch):
+    monkeypatch.setenv("LANGROBO_STATE_DIR", str(tmp_path))
+    from langrobo_core.services import greeter
+    greeter.set_person("Rakesh", nickname="Rakhi")
+    jetson.in_view = ["Rakesh"]
+    assert "Rakesh (call them Rakhi)" in call(faces.who_is_here, VOICE)
+
+
+def test_remember_with_a_nickname_keeps_it_and_forget_removes_it(jetson, tmp_path, monkeypatch):
+    monkeypatch.setenv("LANGROBO_STATE_DIR", str(tmp_path))
+    from langrobo_core.services import greeter
+    call(faces.remember_face, VOICE, name="Priya", nickname="Pinky")
+    assert greeter.nickname("Priya") == "Pinky"
+    jetson.known.append("Priya")
+    jetson.in_view = ["Priya"]
+    call(faces.forget_face, VOICE)
+    assert greeter.person("Priya") == {}

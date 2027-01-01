@@ -330,6 +330,16 @@ class AgentNode(Node):
         self._voice_listening = False
         self.create_subscription(Bool, "/voice/listening", self._on_voice_listening, 10)
         self.create_subscription(String, "/voice/tts_meta", self._on_tts_meta, 10)
+        self._tts_speaking = False
+
+        # Greeting (langrobo_core services/greeter.py, 2027-01-01): the Jetson face_id says
+        # who walked up (/vision/face_event); the greeter decides whether to say hi, by
+        # nickname. Only with LANGROBO_FACES=1 (tools/faces.py).
+        from langrobo_core.tools.faces import FACES_ENABLED
+        if FACES_ENABLED:
+            from langrobo_core.services.greeter import Greeter
+            self._greeter = Greeter()
+            self.create_subscription(String, "/vision/face_event", self._on_face_event, 10)
 
         # Vision inputs (camera frame, target result, 3D detections) are
         # subscribed by ROS2Bridge itself — it owns the caches they fill, so
@@ -698,8 +708,51 @@ class AgentNode(Node):
         2026-12-12 "send the photo to my telegram", said right after a 15 s
         answer, arrived 22.5 s after the reply started and was refused as
         room talk."""
+        self._tts_speaking = bool(msg.data)
         if not msg.data:
             self._last_spoke_ts = time.time()
+
+    GREET_WAIT_S = 8.0          # a hello said later than this after they walked up is stale
+
+    def _on_face_event(self, msg: String) -> None:
+        """A family member walked up: say hi (services/greeter.py decides if and how),
+        once the robot is not mid-turn or mid-sentence. Never raises."""
+        try:
+            event = json.loads(msg.data)
+            text = self._greeter.decide(event)
+        except Exception as e:                              # noqa: BLE001
+            self.get_logger().warning(f"greeter: bad face event ({e})")
+            return
+        if not text:
+            return
+        name = str(event.get("name"))
+
+        def greet():
+            end = time.monotonic() + self.GREET_WAIT_S
+            while (self._turn_active or self._user_pending is not None or self._tts_speaking) \
+                    and time.monotonic() < end:
+                time.sleep(0.3)
+            if self._turn_active or self._user_pending is not None:
+                self.get_logger().info(f"greeter: {name} arrived while busy -- no hello")
+                return
+            self.get_logger().info(f"→ greeting (TTS): {text}")
+            self._bridge.publish_speech(text)
+            self._last_spoke_ts = time.time()           # they can answer without "Hey Kino"
+            try:
+                from langrobo_core.screen import ui
+                ui.show("notice", title=text, text="", seconds=20)
+            except Exception:                               # noqa: BLE001
+                pass
+            from langchain_core.messages import AIMessage, HumanMessage
+            with self._history_lock:
+                self._history, _ = trim_history(
+                    self._history + [HumanMessage(content=f"[SYSTEM] {name} just came in front of "
+                                                          f"the camera (recognised by face)."),
+                                     AIMessage(content=text)],
+                    self._max_history)
+            self._start_cache_warm()
+
+        threading.Thread(target=greet, daemon=True, name="greet").start()
 
     def _on_stt_meta(self, msg: String) -> None:
         """Cache the STT leg's cost for the voice turn that is about to arrive.

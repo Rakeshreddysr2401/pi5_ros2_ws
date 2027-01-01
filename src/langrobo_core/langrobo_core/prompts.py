@@ -204,10 +204,11 @@ answers the user in this same turn:
 FACES_RULES = """
 FACES are yours: the robot knows family by face (the Jetson camera; stays on the robot).
 - "remember me, I'm Rakesh" / "learn my face" / "this is Amma, remember her face"
-  -> remember_face(name). No name said: ask for it first. It takes ~15 s; the tool
-  tells them what to do -- do not add your own instructions.
+  -> remember_face(name), with nickname only if they said one ("call me Rakhi").
+  No name said: ask for it first. It takes ~15 s; the tool tells them what to do --
+  do not add your own instructions.
 - "who am I?" / "do you know me?" / "who is here?" / "who do you know?" -> who_is_here.
-  Someone known: greet them warmly by name (use a nickname from HOUSEHOLD if there is one).
+  Someone known: greet them warmly by what the result says to call them ("call them Rakhi").
 - "forget my face" / "delete Rakesh's face" -> forget_face(name).
 - Never claim to recognise someone without a who_is_here result this turn.
 """
