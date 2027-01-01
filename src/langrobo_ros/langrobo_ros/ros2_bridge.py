@@ -104,9 +104,14 @@ class ROS2Bridge:
                                  _Q(depth=1, durability=_D.TRANSIENT_LOCAL))
 
         # TF buffer for get_current_pose() (NAV_FRAME -> base_link)
+        # Its own small node + thread (node=None, spin_thread=True), not the brain's node:
+        # /tf arrives ~70 times a second (map->odom 49, odom->base_link 20), and every
+        # arrival woke the brain's executor, which rebuilds its whole wait set (every
+        # topic, timer and service) each time -- most of agent_node's ~28 % CPU while
+        # idle (py-spy, 2027-01-01). Same topics, same QoS, same thread-safe buffer.
         from tf2_ros import Buffer, TransformListener
         self._tf_buffer = Buffer()
-        self._tf_listener = TransformListener(self._tf_buffer, node)
+        self._tf_listener = TransformListener(self._tf_buffer, None, spin_thread=True)
 
         # ── Locks ─────────────────────────────────────────────────────────────
         self._frame_lock   = threading.Lock()
